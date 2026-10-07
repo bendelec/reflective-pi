@@ -30,9 +30,10 @@ const CLIENT_ID = decode("OWQxYzI1MGEtZTYxYi00NGQ5LTg4ZWQtNTk0NGQxOTYyZjVl");
 const AUTHORIZE_URL = "https://claude.ai/oauth/authorize";
 const TOKEN_URL = "https://platform.claude.com/v1/oauth/token";
 const CALLBACK_HOST = getProviderEnvValue("PI_OAUTH_CALLBACK_HOST") || "127.0.0.1";
+// Preferred so the port can be forwarded into containers or over SSH. Anthropic accepts any loopback port,
+// so login falls back to a free port when this one cannot be bound (#10571).
 const CALLBACK_PORT = 53692;
 const CALLBACK_PATH = "/callback";
-const REDIRECT_URI = `http://localhost:${CALLBACK_PORT}${CALLBACK_PATH}`;
 const SCOPES =
 	"org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload";
 async function getNodeApis(): Promise<NodeApis> {
@@ -96,7 +97,7 @@ function formatErrorDetails(error: unknown): string {
 	return String(error);
 }
 
-async function startCallbackServer(expectedState: string): Promise<CallbackServerInfo> {
+async function startCallbackServer(expectedState: string, port: number): Promise<CallbackServerInfo> {
 	const { createServer } = await getNodeApis();
 
 	return new Promise((resolve, reject) => {
@@ -154,10 +155,12 @@ async function startCallbackServer(expectedState: string): Promise<CallbackServe
 			reject(err);
 		});
 
-		server.listen(CALLBACK_PORT, CALLBACK_HOST, () => {
+		server.listen(port, CALLBACK_HOST, () => {
+			const address = server.address();
+			const boundPort = typeof address === "object" && address !== null ? address.port : port;
 			resolve({
 				server,
-				redirectUri: REDIRECT_URI,
+				redirectUri: `http://localhost:${boundPort}${CALLBACK_PATH}`,
 				cancelWait: () => {
 					settleWait?.(null);
 				},
@@ -233,7 +236,10 @@ async function exchangeAuthorizationCode(
 
 async function loginAnthropic(interaction: ProviderAuthInteraction): Promise<OAuthCredential> {
 	const { verifier, challenge } = await generatePKCE();
-	const server = await startCallbackServer(verifier);
+	// Try the preferred port first so forwarded setups keep working, then let the OS pick a free
+	// loopback port when it cannot be bound (e.g. Hyper-V/WSL port exclusions on Windows, #10571).
+	const server = await startCallbackServer(verifier, CALLBACK_PORT).catch(() => startCallbackServer(verifier, 0));
+	const redirectUri = server.redirectUri;
 	const manualAbort = new AbortController();
 	const onAbort = () => server.cancelWait();
 	interaction.signal.addEventListener("abort", onAbort, { once: true });
@@ -248,7 +254,7 @@ async function loginAnthropic(interaction: ProviderAuthInteraction): Promise<OAu
 			code: "true",
 			client_id: CLIENT_ID,
 			response_type: "code",
-			redirect_uri: REDIRECT_URI,
+			redirect_uri: redirectUri,
 			scope: SCOPES,
 			code_challenge: challenge,
 			code_challenge_method: "S256",
@@ -265,7 +271,7 @@ async function loginAnthropic(interaction: ProviderAuthInteraction): Promise<OAu
 			.prompt({
 				type: "manual_code",
 				message: "Complete login in your browser, or paste the authorization code / redirect URL here:",
-				placeholder: REDIRECT_URI,
+				placeholder: redirectUri,
 				signal: manualAbort.signal,
 			})
 			.then((input) => {
@@ -303,7 +309,7 @@ async function loginAnthropic(interaction: ProviderAuthInteraction): Promise<OAu
 		if (!code) throw new Error("Missing authorization code");
 		if (!state) throw new Error("Missing OAuth state");
 		interaction.notify({ type: "progress", message: "Exchanging authorization code for tokens..." });
-		return exchangeAuthorizationCode(code, state, verifier, REDIRECT_URI, interaction.signal);
+		return exchangeAuthorizationCode(code, state, verifier, redirectUri, interaction.signal);
 	} finally {
 		interaction.signal.removeEventListener("abort", onAbort);
 		manualAbort.abort();
