@@ -28,6 +28,7 @@
 - Fixed sessions with very many entries after the last compaction (about 120k or more) failing to load with `RangeError: Maximum call stack size exceeded` when building the context ([#12154](https://github.com/earendil-works/pi/issues/12154))
 - Fixed `rxpi` crashing with `RangeError: Maximum call stack size exceeded` when rendering a very large edit diff, for example after editing a file with a multi-megabyte line, and again on every resume of that session ([#8036](https://github.com/earendil-works/pi/issues/8036))
 - Fixed new sessions being lost when `rxpi` exits before the first assistant response. The session file is now created when the first user message is sent ([#10000](https://github.com/earendil-works/pi/issues/10000))
+- Fixed pre-prompt recovery of a truncated response omitting the assistant message but not its tool results; the orphaned results were persisted and providers rejected every later request ([#11227](https://github.com/earendil-works/pi/issues/11227))
 
 ## [0.87.1] - 2026-09-22
 
