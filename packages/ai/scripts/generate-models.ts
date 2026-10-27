@@ -2240,23 +2240,23 @@ async function loadModelsDevData(): Promise<Model<any>[]> {
 
 				if (npm === "@ai-sdk/openai") {
 					api = "openai-responses";
-					baseUrl = `${variant.basePath}/v1`;
+					baseUrl = `${variant.basePath}/openai/v1`;
 					compat = { sessionAffinityFormat: "openai-nosession" };
 				} else if (npm === "@ai-sdk/anthropic") {
 					api = "anthropic-messages";
 					// Anthropic SDK appends /v1/messages to baseURL
-					baseUrl = variant.basePath;
+					baseUrl = `${variant.basePath}/anthropic`;
 				} else if (npm === "@ai-sdk/google") {
 					api = "google-generative-ai";
-					baseUrl = `${variant.basePath}/v1`;
+					baseUrl = `${variant.basePath}/google/v1beta`;
 				} else if (npm === "@ai-sdk/alibaba") {
 					api = "openai-completions";
-					baseUrl = `${variant.basePath}/v1`;
+					baseUrl = `${variant.basePath}/openai/v1`;
 					compat = { cacheControlFormat: "anthropic" };
 				} else {
 					// null, undefined, or @ai-sdk/openai-compatible
 					api = "openai-completions";
-					baseUrl = `${variant.basePath}/v1`;
+					baseUrl = `${variant.basePath}/openai/v1`;
 				}
 
 				if (variant.provider === "opencode" && modelId === "grok-build-0.1") {
@@ -2273,17 +2273,17 @@ async function loadModelsDevData(): Promise<Model<any>[]> {
 				// OpenCode Go endpoint behaviour. models.dev reports these models
 				// as @ai-sdk/anthropic, but the OpenCode Go endpoints either don't
 				// accept Anthropic SDK auth (MiniMax M2.7) or are served through
-				// the OpenAI-compatible /v1/chat/completions path (Qwen 3.5/3.6).
+				// the OpenAI-compatible /openai/v1/chat/completions path (Qwen 3.5/3.6).
 				// Switch them to openai-completions so requests use Bearer auth
-				// and the standard /v1/chat/completions endpoint.
+				// and the standard /openai/v1/chat/completions endpoint.
 				if (variant.provider === "opencode-go") {
 					if (modelId === "minimax-m2.7") {
 						api = "openai-completions";
-						baseUrl = `${variant.basePath}/v1`;
+						baseUrl = `${variant.basePath}/openai/v1`;
 					}
 					if (modelId === "qwen3.5-plus" || modelId === "qwen3.6-plus") {
 						api = "openai-completions";
-						baseUrl = `${variant.basePath}/v1`;
+						baseUrl = `${variant.basePath}/openai/v1`;
 						// Qwen/DashScope uses enable_thinking at the top level.
 						compat = { ...(compat ?? {}), thinkingFormat: "qwen" };
 					}
