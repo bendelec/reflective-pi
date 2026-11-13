@@ -26,6 +26,7 @@
 - Fixed standalone `rxpi` binaries reporting `0.0.0` after relocation without `package.json`.
 - Fixed compaction and branch extraction including pruned context entries.
 - Fixed sessions with very many entries after the last compaction (about 120k or more) failing to load with `RangeError: Maximum call stack size exceeded` when building the context ([#12154](https://github.com/earendil-works/pi/issues/12154))
+- Fixed `rxpi` crashing with `RangeError: Maximum call stack size exceeded` when rendering a very large edit diff, for example after editing a file with a multi-megabyte line, and again on every resume of that session ([#8036](https://github.com/earendil-works/pi/issues/8036))
 
 ## [0.87.1] - 2026-09-22
 
