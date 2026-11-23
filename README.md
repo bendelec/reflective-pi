@@ -4,6 +4,30 @@
 implemented within a fork of the well known Pi agent harness project by Mario
 Zechner / Earendil Works.
 
+## Build and install rxpi locally (Linux)
+
+Prerequisites: Git, GNU Make, Node.js 22.19 or newer with npm, and Bun.
+
+```bash
+git clone https://github.com/bendelec/reflective-pi.git
+cd reflective-pi
+make
+make install
+rxpi --version
+```
+
+The default branch is `reflective-context`. `make` installs locked dependencies
+as needed (which may require network access) and builds with pinned model data.
+`make install` only copies the built binary and runtime assets. It defaults to
+`~/.local`; put `~/.local/bin` on your `PATH`. For a system-wide install, use
+`sudo make install` (defaults to `/usr/local`). Set `PREFIX` to override either
+location. Restart running processes to pick up a rebuilt binary; `/reload` only
+reloads configuration and extensions.
+
+The checkout does not include machine-local `~/.pi/agent` settings, model
+overrides, credentials, sessions, or user-installed extensions. Configure those
+separately on the notebook.
+
 ## Reflective context management
 
 ### The observation
