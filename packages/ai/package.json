@@ -89,7 +89,7 @@
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/earendil-works/pi.git",
+		"url": "git+https://github.com/bendelec/reflective-pi.git",
 		"directory": "packages/ai"
 	},
 	"engines": {
