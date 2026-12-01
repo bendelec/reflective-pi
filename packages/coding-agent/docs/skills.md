@@ -52,6 +52,8 @@ Arguments after `/skill:name` are appended to the loaded instructions as a user 
 
 Set `disable-model-invocation: true` in frontmatter when a skill should be available only through its explicit command. The `enableSkillCommands` [setting](settings.md) controls whether skill commands appear in interactive command discovery; manually entered `/skill:name` commands still work.
 
+rxpi bundles one default skill: `context-curation`, the reflective context curation template shipped in `examples/skills/context-curation/`. It loads only when no user, project, or explicitly configured skill is named `context-curation`; any same-named skill takes precedence regardless of its content, so the name is the detection convention. The builtin is marked with source `builtin` in skill listings. To disable it, set `enableBuiltinSkills` to `false` in [settings](settings.md) or start with `--no-skills`. Projects that want their own curation skill should copy the template into their skills directory and adapt it.
+
 <a id="choose-where-it-loads"></a>
 
 ## Add it to Pi

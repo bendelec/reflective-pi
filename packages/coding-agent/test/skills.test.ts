@@ -390,6 +390,74 @@ describe("skills", () => {
 		});
 	});
 
+	describe("builtin default curation skill", () => {
+		const emptyAgentDir = resolve(__dirname, "fixtures/empty-agent");
+		const emptyCwd = resolve(__dirname, "fixtures/empty-cwd");
+		const userCurationDir = resolve(__dirname, "fixtures/skills-builtin/user-curation");
+
+		it("loads the builtin context-curation skill when no same-named skill exists", () => {
+			const { skills, diagnostics } = loadSkills({
+				agentDir: emptyAgentDir,
+				cwd: emptyCwd,
+				skillPaths: [],
+				includeDefaults: true,
+				includeBuiltin: true,
+			});
+			const builtin = skills.find((s) => s.name === "context-curation");
+			expect(builtin).toBeDefined();
+			expect(builtin?.sourceInfo.source).toBe("builtin");
+			expect(builtin?.sourceInfo.scope).toBe("builtin");
+			expect(diagnostics).toHaveLength(0);
+		});
+
+		it("does not load the builtin when includeBuiltin is omitted", () => {
+			const { skills } = loadSkills({
+				agentDir: emptyAgentDir,
+				cwd: emptyCwd,
+				skillPaths: [],
+				includeDefaults: true,
+			});
+			expect(skills.find((s) => s.name === "context-curation")).toBeUndefined();
+		});
+
+		it("lets a user skill named context-curation suppress the builtin without a collision", () => {
+			const { skills, diagnostics } = loadSkills({
+				agentDir: emptyAgentDir,
+				cwd: emptyCwd,
+				skillPaths: [userCurationDir],
+				includeDefaults: true,
+				includeBuiltin: true,
+			});
+			const curation = skills.filter((s) => s.name === "context-curation");
+			expect(curation).toHaveLength(1);
+			expect(curation[0].filePath).toBe(join(userCurationDir, "SKILL.md"));
+			expect(curation[0].sourceInfo.source).not.toBe("builtin");
+			expect(diagnostics.filter((d) => d.type === "collision")).toHaveLength(0);
+		});
+
+		it("loads alongside a differently-named user skill", () => {
+			const { skills } = loadSkills({
+				agentDir: emptyAgentDir,
+				cwd: emptyCwd,
+				skillPaths: [join(fixturesDir, "valid-skill")],
+				includeDefaults: true,
+				includeBuiltin: true,
+			});
+			expect(skills.map((s) => s.name).sort()).toEqual(["context-curation", "valid-skill"]);
+		});
+
+		it("loads the builtin even when includeDefaults is false", () => {
+			const { skills } = loadSkills({
+				agentDir: emptyAgentDir,
+				cwd: emptyCwd,
+				skillPaths: [],
+				includeDefaults: false,
+				includeBuiltin: true,
+			});
+			expect(skills.map((s) => s.name)).toEqual(["context-curation"]);
+		});
+	});
+
 	describe("collision handling", () => {
 		it("should detect name collisions and keep first skill", () => {
 			// Load from first directory

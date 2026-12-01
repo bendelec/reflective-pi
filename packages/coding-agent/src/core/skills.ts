@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "fs";
 import ignore from "ignore";
 import { basename, dirname, join, relative, resolve, sep } from "path";
-import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
+import { CONFIG_DIR_NAME, getAgentDir, getExamplesPath } from "../config.ts";
 import { parseFrontmatter } from "../utils/frontmatter.ts";
 import { canonicalizePath, resolvePath } from "../utils/paths.ts";
 import type { ResourceDiagnostic } from "./diagnostics.ts";
@@ -150,6 +150,12 @@ function createSkillSourceInfo(filePath: string, baseDir: string, source: string
 		case "path":
 			return createSyntheticSourceInfo(filePath, {
 				source: "local",
+				baseDir,
+			});
+		case "builtin":
+			return createSyntheticSourceInfo(filePath, {
+				source: "builtin",
+				scope: "builtin",
 				baseDir,
 			});
 		default:
@@ -400,6 +406,8 @@ export interface LoadSkillsOptions {
 	skillPaths: string[];
 	/** Include default skills directories. */
 	includeDefaults: boolean;
+	/** Load bundled default skills when no user/project skill of the same name exists. */
+	includeBuiltin?: boolean;
 }
 
 /**
@@ -407,7 +415,7 @@ export interface LoadSkillsOptions {
  * Returns skills and any validation diagnostics.
  */
 export function loadSkills(options: LoadSkillsOptions): LoadSkillsResult {
-	const { agentDir, skillPaths, includeDefaults } = options;
+	const { agentDir, skillPaths, includeDefaults, includeBuiltin } = options;
 
 	// Resolve agentDir - if not provided, use default from config
 	const resolvedCwd = resolvePath(options.cwd);
@@ -499,6 +507,21 @@ export function loadSkills(options: LoadSkillsOptions): LoadSkillsResult {
 		} catch (error) {
 			const message = error instanceof Error ? error.message : "failed to read skill path";
 			allDiagnostics.push({ type: "warning", message, path: resolvedPath });
+		}
+	}
+
+	// Bundled default curation skill: lowest priority, loaded only when no
+	// user/project/path skill named context-curation exists. The name is the
+	// documented detection convention; content sniffing is not reliable.
+	if (includeBuiltin && !skillMap.has("context-curation")) {
+		const builtinPath = join(getExamplesPath(), "skills", "context-curation", "SKILL.md");
+		if (existsSync(builtinPath)) {
+			const result = loadSkillFromFile(builtinPath, "builtin");
+			if (result.skill) {
+				addSkills({ skills: [result.skill], diagnostics: result.diagnostics });
+			} else {
+				allDiagnostics.push(...result.diagnostics);
+			}
 		}
 	}
 

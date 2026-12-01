@@ -1,6 +1,6 @@
 import type { PathMetadata } from "./package-manager.ts";
 
-export type SourceScope = "user" | "project" | "temporary";
+export type SourceScope = "user" | "project" | "temporary" | "builtin";
 export type SourceOrigin = "package" | "top-level";
 
 export interface SourceInfo {

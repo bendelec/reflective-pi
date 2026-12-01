@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Bundled default `context-curation` skill, loaded as the lowest-priority skill source only when no user, project, or configured skill of that name exists. Disable with the `enableBuiltinSkills` setting or `--no-skills`.
+
 ## [0.88.0] - 2026-12-01
 
 ### Breaking Changes
