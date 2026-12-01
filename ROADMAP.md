@@ -63,7 +63,61 @@ The next implementation target is described below.
   release artifacts, and related tests.
 - Bun applies the configured provider HTTP timeout.
 
-## Next phases (planned order)
+### Bundled default curation skill
+
+- The shipped `examples/skills/context-curation` skill loads as a builtin
+  fallback only when no user, project, or configured skill is named
+  `context-curation`. User skills always win; detection is by the documented
+  name convention. Listed with `source: "builtin"`, disableable via
+  `enableBuiltinSkills` or `--no-skills`.
+
+## Daily-driver product work (planned order)
+
+The context-curation experiment phase is concluded; rxpi is a daily driver and
+works well with a curation skill present. The current focus is making rxpi the
+harness we want to use every day. UI primitives and anything that switches
+main-session state live in core; provider, channel, and policy logic stay in
+extensions on top of core APIs.
+
+1. **Viewport-bounded rendering (core).** The caching hotfix delayed the
+   slowdown on very long sessions but did not remove it: the render path still
+   considers the whole history, and cached lines accumulate with session
+   length. Goal: render and diff only components intersecting the visible
+   viewport, treat committed terminal scrollback as immutable, and evict caches
+   above it, so per-frame cost and memory are O(viewport). First step: scout
+   the render/diff pipeline for remaining full-history walks and measure our
+   cost separately from VS Code's embedded-terminal cost (same session, native
+   terminal vs VS Code).
+2. **Named model tier profiles (core + workspace extension).** Named profiles
+   mapping three tiers (`high`, `mid`, `low`) to provider/model pairs; one
+   active profile; switching rewires the main session and all subagent prompt
+   templates in one go. Templates gain `tier:` frontmatter resolved at dispatch
+   through a core resolution API; legacy `model:` frontmatter stays as an
+   explicit override. Includes adapting the workspace extension (separate repo
+   at `~/.pi/agent/extensions/workspace`) to the new API.
+3. **Generalize dynamic model discovery (extension-first).** The
+   qwen-token-plan and openai-codex extensions prove the provider hook. Factor
+   a shared `/v1/models`-style discovery helper instead of per-provider copies;
+   make extension-discovered models first-class with sane metadata defaults and
+   per-model overrides. The static catalogue becomes a fallback for providers
+   without discovery, then eventually removable.
+4. **TUI dialog framework (core) + channel UI (extension).** Dialogs,
+   dropdowns, text/number inputs, and modal overlays in `packages/tui`, exposed
+   to extensions. The peer-channel extension then gets a running-session picker
+   and an approval popup with timeout and message-budget fields, backed by a
+   live-session registry in the extension. Provider/model selection moves to
+   the same widgets. Mouse support is deferred: keyboard-first dialogs deliver
+   most of the value without fighting terminal-native text selection.
+5. **VS Code plugin (long term).** rxpi as backend via the SDK, webview UI for
+   the frontend. A webview sidesteps terminal rendering entirely. The item-4
+   API design should keep interaction logic separate from terminal presentation
+   so it maps onto native VS Code UI later.
+
+## Research track (deferred)
+
+These were the planned order of the curation-experiment phase. They remain
+valid research directions but are no longer the active sequence; the
+daily-driver product work above takes precedence.
 
 1. **Replace automatic compaction with hard, harness-led cleanup.** At the
    automatic capacity boundary, pause the working model's task, supply a fresh
@@ -87,10 +141,6 @@ an earlier phase changes the evidence.
 
 ### Other deferred product work
 
-- Bundle a default context-curation skill, loaded as the lowest-priority skill
-  source only when no user or project curation skill is found. User and project
-  skills always take precedence; the built-in default must be visible and
-  disableable.
 - Attribute usable per-block capacity more reliably in `list_context` and
   `/prune`; server-reported context use cannot simply be divided among blocks.
 - Let users request summaries from `/prune`, not only inspect and restore them.
