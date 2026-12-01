@@ -1,4 +1,12 @@
-import { type NonEmptyPath, type Op, overlap, type Path, RESERVED_SEGMENTS, type Seg } from "../delta/index.ts";
+import {
+	type NonEmptyPath,
+	type Op,
+	overlap,
+	ownedSlice,
+	type Path,
+	RESERVED_SEGMENTS,
+	type Seg,
+} from "../delta/index.ts";
 import type { JsonValue } from "../types.ts";
 
 const DEFAULT_OVERLAP_SCAN = 65_536;
@@ -50,10 +58,11 @@ const permutation = (before: readonly JsonValue[], after: readonly JsonValue[]):
 	return result;
 };
 
+// O(length): comparing two revisions reads both strings, and slicing a rope makes V8 flatten all of it.
 const emitString = (before: string, after: string, path: NonEmptyPath, operations: Op[]): void => {
 	if (before === after) return;
 	if (after.length > before.length && after.slice(0, before.length) === before) {
-		operations.push(["a", path, after.slice(before.length)]);
+		operations.push(["a", path, ownedSlice(after, before.length)]);
 		return;
 	}
 	const shared = overlap(before, after, DEFAULT_OVERLAP_SCAN);
@@ -62,7 +71,7 @@ const emitString = (before: string, after: string, path: NonEmptyPath, operation
 		return;
 	}
 	operations.push(["t", path, before.length - shared]);
-	if (after.length > shared) operations.push(["a", path, after.slice(shared)]);
+	if (after.length > shared) operations.push(["a", path, ownedSlice(after, shared)]);
 };
 
 const emitSameLengthShift = (
