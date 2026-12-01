@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.88.0] - 2026-12-01
 
 ### Breaking Changes
 
@@ -14,6 +14,7 @@
 
 - Rebased the fork onto upstream v0.87.1: the canonical session projection with `context_edit` boundaries is now the single source of model context, and fork curation (`list_context`, `prune_context`, `summarize_context`, `/prune`, context-status notes) layers its prune state on top of it. Also brings per-model compaction settings, `usage` session entries, and prompt-cache warming, which defaults to off here because every refresh is a billable provider request.
 - Strengthened reflective-context guidance to treat context hygiene as a quality requirement and require a prune check at 80% context use.
+- Update checks now query GitHub tags on `bendelec/reflective-pi` instead of the upstream pi.dev service. The startup notification and `rxpi update self` only recommend the new version and link to the fork repository; nothing is downloaded or installed automatically. `PI_SKIP_VERSION_CHECK` is gone; offline mode still suppresses the check.
 
 ### Fixed
 
@@ -29,6 +30,17 @@
 - Fixed `rxpi` crashing with `RangeError: Maximum call stack size exceeded` when rendering a very large edit diff, for example after editing a file with a multi-megabyte line, and again on every resume of that session ([#8036](https://github.com/earendil-works/pi/issues/8036))
 - Fixed new sessions being lost when `rxpi` exits before the first assistant response. The session file is now created when the first user message is sent ([#10000](https://github.com/earendil-works/pi/issues/10000))
 - Fixed pre-prompt recovery of a truncated response omitting the assistant message but not its tool results; the orphaned results were persisted and providers rejected every later request ([#11227](https://github.com/earendil-works/pi/issues/11227))
+- Fixed session memory diverging from the session file when a write fails ([#11486](https://github.com/earendil-works/pi/issues/11486)); forked sessions are now written through a single file descriptor.
+- Fixed quadratic parsing of large streamed lines/events and of streamed tool-call arguments; both now parse incrementally in linear time ([#12224](https://github.com/earendil-works/pi/issues/12224), [#9265](https://github.com/earendil-works/pi/issues/9265)).
+- Fixed aborted tool batches leaving some calls without a transcript result.
+- Fixed rotated OAuth tokens being lost when a refresh is cancelled or the process exits; the `auth.json` lock is shared across symlinked paths, and the Anthropic OAuth callback falls back to a free port.
+- Fixed Codex replaying Responses tool calls as incomplete and connections dying at the 60-minute WebSocket age limit.
+- Fixed OpenCode protocol-specific endpoints, Anthropic message threads defaulting by provider id instead of endpoint, and Anthropic system updates being dropped with omitted assistant messages.
+- Fixed terminal images showing through overlays that cover them ([#12109](https://github.com/earendil-works/pi/issues/12109)).
+
+### Removed
+
+- Removed upstream service couplings: install telemetry (`PI_TELEMETRY`), the pi.dev remote model catalog overlay, and the Radius session-share and bug-report uploads. `/share` creates a private gist only; `/bug` exports a zip to attach to a GitHub issue on the fork repository.
 
 ## [0.87.1] - 2026-09-22
 
