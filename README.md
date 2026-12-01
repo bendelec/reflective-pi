@@ -50,7 +50,7 @@ but then cut away important findings and strategic decisions in other places.
 In interactive sessions, the user can control when to compact, and often steer the
 compaction by adjusting the compaction prompt. In long-running unobserved sessions
 where the model follows a plan or specification, this is not possible. The
-harness will enforce compaction at a pre-defined tigger point (e.g. 60% context 
+harness will enforce compaction at a pre-defined trigger point (e.g. 60% context 
 window), and the agent will get whatever summary the generic compaction prompt
 happens to generate.
 
@@ -69,8 +69,8 @@ they know what they will do next. They can select material according to its valu
 the tasks coming up next, and filter out completed investigations, superseded 
 output and other material that no longer supports that work.
 
-If given apropriate tools, recent models should have the meta-cognitive ability
-to keep their own context focused and foward looking, actively curating it as
+If given appropriate tools, recent models should have the meta-cognitive ability
+to keep their own context focused and forward-looking, actively curating it as
 a function of quality and value, not of capacity.
  
 ### The mechanism
@@ -83,11 +83,11 @@ the context completely
 - `summarize_context` lets the model replace valuable blocks with concise summaries
 
 An injection into the system prompt encourages the model to curate its own context,
-mentioning the penalty of attention diluation and recommending a forward-looking,
+mentioning the penalty of attention dilution and recommending a forward-looking,
 quality based approach to context hygiene over a capacity-pressure based approach.
 
-In addition, treshold-triggered `[context-status]` messages report context window use
-to the model and provides mandatory fallback instruction under high pressure.
+In addition, threshold-triggered `[context-status]` messages report context window use
+to the model and provide mandatory fallback instructions under high pressure.
 
 The TUI includes a "/prune" command for the user that allows manual pruning, but 
 also restoration of messages in case valuable material was erroneously removed.
@@ -95,12 +95,24 @@ also restoration of messages in case valuable material was erroneously removed.
 See [Reflective context management](packages/coding-agent/docs/reflective-context.md)
 for more details on the reflective context curation mechanism and [Context construction](packages/coding-agent/docs/context-building.md) for the underlying session behavior.
 
-To try this in your own work, copy the
+### Provide a curation skill
+
+In practical use, the single most important factor is whether a context-curation
+skill is present. Projects with a sound skill do much better than projects
+without one: with a skill visible, models curate at natural work boundaries and
+keep their context focused; without one, many models fall back to
+capacity-pressure curation, ignore work boundaries, and drift into
+harness-enforced compaction.
+
+Structure and phrasing matter little. Several different skills were tried in
+detail, and any generally sound skill works. What matters is that a skill
+exists and stays visible to the model.
+
+Start from the
 [example context-curation skill](packages/coding-agent/examples/skills/context-curation/SKILL.md)
-into your project's `.pi/skills/context-curation/SKILL.md`. It encourages curation at
-small work boundaries and offers a starting point for deciding what to keep,
-summarize, or exclude. Adapt it to your project and model; no single skill fits
-every workflow.
+— a template, to be adjusted to personal preferences or project needs. Copy it
+into your user or project skills directory, for example
+`.pi/skills/context-curation/SKILL.md`, and adapt it to your workflow.
 
 ### Evaluation
 
@@ -108,19 +120,26 @@ In addition to using the rxpi PoC during my own work on a C++ based game, I atte
 a more structural approach to evaluating if and how various models pick up
 on the concept.
 
-I designed A standard task that I intended to exceed a 128k context window several
-times over, and run that same task with several different models, each limited to the
+I designed a standard task that I intended to exceed a 128k context window several
+times over, and ran that same task with several different models, each limited to the
 128k context. Once the models were finished, I analyzed if they showed initiative in
 managing their context or if they ignored it and the harness fell back on automatic
 compaction. If they used the tool, I also evaluated the model's selection of what
 context to prune and what to keep, and their reasoning process, if available.
 
 This is an inherently subjective process, but I tried to keep it as objective as possible.
-I used AI agents to help me disect and analyze the sessions effectively.
+I used AI agents to help me dissect and analyze the sessions effectively.
 
 ### Result summary
 
-Overall, the results so far are a mixed bag. 
+The findings below describe the first evaluation phase, run before a curation
+skill became standard practice. Since then, day-to-day work with rxpi on
+complex projects has been good: with a sound curation skill visible, the models
+used regularly curate their context competently and sessions stay focused. The
+skill is the decisive practical factor; the phase-one results characterize
+behavior without one.
+
+Overall, the phase-one results were a mixed bag. 
 
 On the plus side, all but the weakest models have proven that they are able to 
 competently use the tools provided to curate their own context, and that they are able
@@ -132,14 +151,14 @@ results and less drift than sessions that fell back on automated compaction.
 
 On the negative side, all evaluated projects showed very little initiative to pro-actively
 curate their context before capacity pressure caused increasingly urgent warning prompts
-to be injected. Many models ignored the provided tools even then, and run into 
+to be injected. Many models ignored the provided tools even then, and ran into 
 harness-enforced compaction unless the user intervened with clear orders to 
 interrupt work and curate context now. The models that did best overall (each 
 for their respective class) were the models of the Qwen 3.8 family. I evaluated all 
 three sizes (27b, flash next and max). Each showed initiative to curate its context 
-before capacity pressure at least once, and each showed better consistence than other
-models in a similar class. Unfortunatelly, even Qwen 3.8 models did not stick to it in
-the long run, but got distracted and eventually run into harness-induced auto-compaction 
+before capacity pressure at least once, and each showed better consistency than other
+models in a similar class. Unfortunately, even Qwen 3.8 models did not stick to it in
+the long run, but got distracted and eventually ran into harness-induced auto-compaction 
 in longer sessions.
 
 ### Next steps
@@ -149,6 +168,11 @@ what to keep, prune, or summarize, but none did so consistently throughout a lon
 session, including the frontier models. Better prompt and tool hints alone have not
 made early curation reliable. The evaluation cannot establish whether model
 post-training is the cause.
+
+The practical answer so far is the curation skill: with one present, everyday
+sessions stay focused across models. A bundled default skill, loaded only when
+no user or project curation skill is found, is planned so that projects without
+their own skill get the same baseline.
 
 The next phase will replace **automatic** summarization-based compaction with a
 hard, harness-led, multi-step cleanup. At the capacity boundary, the harness will

@@ -87,6 +87,10 @@ an earlier phase changes the evidence.
 
 ### Other deferred product work
 
+- Bundle a default context-curation skill, loaded as the lowest-priority skill
+  source only when no user or project curation skill is found. User and project
+  skills always take precedence; the built-in default must be visible and
+  disableable.
 - Attribute usable per-block capacity more reliably in `list_context` and
   `/prune`; server-reported context use cannot simply be divided among blocks.
 - Let users request summaries from `/prune`, not only inspect and restore them.
