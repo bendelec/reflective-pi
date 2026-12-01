@@ -11,7 +11,7 @@ BINDIR := $(DESTDIR)$(PREFIX)/bin
 ASSETS := package.json README.md CHANGELOG.md theme assets export-html docs examples photon_rs_bg.wasm
 NATIVE := packages/tui/native/linux/prebuilds
 
-.PHONY: all install
+.PHONY: all install uninstall
 all: node_modules/.package-lock.json
 	npm --prefix packages/chord run build
 	npm --prefix packages/coding-agent run build:binary
@@ -37,3 +37,18 @@ install:
 	install -m 0755 "$(DIST)/rxpi" "$$tmp"; \
 	mv -fT "$$tmp" "$(LIBDIR)/rxpi"; \
 	if [ ! -L "$$bin" ]; then ln -s "$$link" "$$bin"; fi
+
+# Remove only what install created: our bin symlink and our lib directory.
+uninstall:
+	@set -eu; \
+	bin="$(BINDIR)/rxpi"; link=../lib/rxpi/rxpi; \
+	if [ -L "$$bin" ]; then \
+	    test "$$(readlink "$$bin")" = "$$link" || { echo "Unexpected symlink: $$bin" >&2; exit 1; }; \
+	    rm -f "$$bin"; \
+	elif [ -e "$$bin" ]; then \
+	    echo "Not an rxpi install symlink, leaving $$bin alone" >&2; exit 1; \
+	fi; \
+	if [ -d "$(LIBDIR)" ]; then \
+	    test -e "$(LIBDIR)/rxpi" || { echo "Unexpected contents: $(LIBDIR)" >&2; exit 1; }; \
+	    rm -rf "$(LIBDIR)"; \
+	fi
