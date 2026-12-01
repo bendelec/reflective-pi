@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	checkForNewPiVersion,
+	checkForNewRxpiVersion,
 	comparePackageVersions,
 	formatVersionCheckError,
-	getLatestPiRelease,
-	getLatestPiVersion,
+	getLatestRxpiRelease,
 	isNewerPackageVersion,
+	RXPI_REPO_URL,
 } from "../src/utils/version-check.ts";
 import { allowNetwork } from "./test-network-env.ts";
 
-const originalSkipVersionCheck = process.env.PI_SKIP_VERSION_CHECK;
+const TAGS_URL = "https://api.github.com/repos/bendelec/reflective-pi/tags?per_page=100";
+
+function tagsResponse(names: string[]): Response {
+	return Response.json(names.map((name) => ({ name, commit: { sha: "0".repeat(40) } })));
+}
 
 beforeEach(() => {
 	allowNetwork();
@@ -17,11 +21,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
-	if (originalSkipVersionCheck === undefined) {
-		delete process.env.PI_SKIP_VERSION_CHECK;
-	} else {
-		process.env.PI_SKIP_VERSION_CHECK = originalSkipVersionCheck;
-	}
+	vi.unstubAllEnvs();
 });
 
 describe("version checks", () => {
@@ -34,25 +34,20 @@ describe("version checks", () => {
 		expect(isNewerPackageVersion("0.70.6", "0.70.5")).toBe(true);
 	});
 
-	it("returns only newer versions", async () => {
-		const fetchMock = vi.fn(async () => Response.json({ version: "1.2.3" }));
+	it("reads the highest semver tag from the fork repository", async () => {
+		const fetchMock = vi.fn(async () => tagsResponse(["v0.87.1", "v0.88.0", "v0.9.0", "nightly", "v2.x"]));
 		vi.stubGlobal("fetch", fetchMock);
 
-		await expect(checkForNewPiVersion("1.2.3")).resolves.toBeUndefined();
-		await expect(checkForNewPiVersion("1.2.2")).resolves.toEqual({ version: "1.2.3" });
-	});
-
-	it("uses the pi.dev version check api with a pi user agent", async () => {
-		const fetchMock = vi.fn(async () => Response.json({ version: "1.2.4" }));
-		vi.stubGlobal("fetch", fetchMock);
-
-		await expect(getLatestPiVersion("1.2.3")).resolves.toBe("1.2.4");
+		await expect(getLatestRxpiRelease("0.87.1")).resolves.toEqual({
+			version: "0.88.0",
+			url: `${RXPI_REPO_URL}/tree/v0.88.0`,
+		});
 		expect(fetchMock).toHaveBeenCalledWith(
-			"https://pi.dev/api/latest-version",
+			TAGS_URL,
 			expect.objectContaining({
 				headers: expect.objectContaining({
-					"User-Agent": expect.stringMatching(/^pi\/1\.2\.3 /),
-					accept: "application/json",
+					"User-Agent": expect.stringMatching(/^pi\/0\.87\.1 /),
+					accept: "application/vnd.github+json",
 				}),
 			}),
 		);
@@ -63,19 +58,14 @@ describe("version checks", () => {
 			.fn()
 			.mockRejectedValueOnce(new Error("fetch failed"))
 			.mockRejectedValueOnce(new Error("fetch failed"))
-			.mockResolvedValueOnce(Response.json({ version: "1.2.4" }));
+			.mockResolvedValueOnce(tagsResponse(["v1.2.4"]));
 		vi.stubGlobal("fetch", fetchMock);
 
-		await expect(getLatestPiRelease("1.2.3", { retry: true })).resolves.toEqual({ version: "1.2.4" });
+		await expect(getLatestRxpiRelease("1.2.3", { retry: true })).resolves.toEqual({
+			version: "1.2.4",
+			url: `${RXPI_REPO_URL}/tree/v1.2.4`,
+		});
 		expect(fetchMock).toHaveBeenCalledTimes(3);
-	});
-
-	it("keeps automatic version checks to one request", async () => {
-		const fetchMock = vi.fn().mockRejectedValue(new Error("fetch failed"));
-		vi.stubGlobal("fetch", fetchMock);
-
-		await expect(checkForNewPiVersion("1.2.3")).resolves.toBeUndefined();
-		expect(fetchMock).toHaveBeenCalledOnce();
 	});
 
 	it("formats nested network error details", () => {
@@ -89,43 +79,44 @@ describe("version checks", () => {
 		expect(formatVersionCheckError(error)).toBe("fetch failed (ETIMEDOUT, ENETUNREACH)");
 	});
 
-	it("returns the active package metadata from the version check api", async () => {
-		const fetchMock = vi.fn(async () =>
-			Response.json({
-				packageName: "@new-scope/pi",
-				version: "1.2.4",
-			}),
-		);
-		vi.stubGlobal("fetch", fetchMock);
-
-		await expect(getLatestPiRelease("1.2.3")).resolves.toEqual({
-			packageName: "@new-scope/pi",
-			version: "1.2.4",
-		});
+	it("returns undefined when the response has no usable tags", async () => {
+		for (const body of [{ message: "rate limited" }, [], [{ name: "nightly" }], [{ commit: {} }]]) {
+			const fetchMock = vi.fn(async () => Response.json(body));
+			vi.stubGlobal("fetch", fetchMock);
+			await expect(getLatestRxpiRelease("1.2.3")).resolves.toBeUndefined();
+		}
 	});
 
-	it("returns update notes from the version check api", async () => {
-		const fetchMock = vi.fn(async () => Response.json({ note: " **Read this** ", version: "1.2.4" }));
+	it("returns undefined on a non-ok response", async () => {
+		const fetchMock = vi.fn(async () => new Response("no", { status: 403 }));
 		vi.stubGlobal("fetch", fetchMock);
-
-		await expect(getLatestPiRelease("1.2.3")).resolves.toEqual({ note: "**Read this**", version: "1.2.4" });
+		await expect(getLatestRxpiRelease("1.2.3")).resolves.toBeUndefined();
 	});
 
-	it("skips automatic api calls when version checks are disabled", async () => {
-		process.env.PI_SKIP_VERSION_CHECK = "1";
+	it("does not fetch release metadata offline", async () => {
+		vi.stubEnv("PI_OFFLINE", "1");
 		const fetchMock = vi.fn();
 		vi.stubGlobal("fetch", fetchMock);
 
-		await expect(checkForNewPiVersion("1.2.3")).resolves.toBeUndefined();
+		await expect(getLatestRxpiRelease("1.2.3", { retry: true })).resolves.toBeUndefined();
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("allows direct api calls when automatic version checks are disabled", async () => {
-		process.env.PI_SKIP_VERSION_CHECK = "1";
-		const fetchMock = vi.fn(async () => Response.json({ version: "1.2.4" }));
+	it("startup check returns only newer versions", async () => {
+		const fetchMock = vi.fn(async () => tagsResponse(["v1.2.3"]));
+		vi.stubGlobal("fetch", fetchMock);
+		await expect(checkForNewRxpiVersion("1.2.3")).resolves.toBeUndefined();
+		await expect(checkForNewRxpiVersion("1.2.2")).resolves.toEqual({
+			version: "1.2.3",
+			url: `${RXPI_REPO_URL}/tree/v1.2.3`,
+		});
+	});
+
+	it("startup check keeps to one request and never throws", async () => {
+		const fetchMock = vi.fn().mockRejectedValue(new Error("fetch failed"));
 		vi.stubGlobal("fetch", fetchMock);
 
-		await expect(getLatestPiVersion("1.2.3")).resolves.toBe("1.2.4");
+		await expect(checkForNewRxpiVersion("1.2.3")).resolves.toBeUndefined();
 		expect(fetchMock).toHaveBeenCalledOnce();
 	});
 });

@@ -2,13 +2,18 @@ import { compare, valid } from "semver";
 import { fetchWithRetry } from "./management-http.ts";
 import { getPiUserAgent } from "./pi-user-agent.ts";
 
-const LATEST_VERSION_URL = "https://pi.dev/api/latest-version";
+/**
+ * rxpi is published by pushing git tags to the fork repository; there is no
+ * npm release or upstream release service. The highest semver tag is the
+ * latest release.
+ */
+export const RXPI_REPO_URL = "https://github.com/bendelec/reflective-pi";
+const LATEST_VERSION_URL = "https://api.github.com/repos/bendelec/reflective-pi/tags?per_page=100";
 const DEFAULT_VERSION_CHECK_TIMEOUT_MS = 10000;
 
-export interface LatestPiRelease {
+export interface LatestRxpiRelease {
 	version: string;
-	packageName?: string;
-	note?: string;
+	url: string;
 }
 
 /** Include useful errno details hidden behind Node's generic "fetch failed" error. */
@@ -48,10 +53,11 @@ export function isNewerPackageVersion(candidateVersion: string, currentVersion: 
 	return candidateVersion.trim() !== currentVersion.trim();
 }
 
-export async function getLatestPiRelease(
+/** Fetch the fork's tags and return the highest semver version, or undefined if unavailable. */
+export async function getLatestRxpiRelease(
 	currentVersion: string,
 	options: { timeoutMs?: number; retry?: boolean } = {},
-): Promise<LatestPiRelease | undefined> {
+): Promise<LatestRxpiRelease | undefined> {
 	if (process.env.PI_OFFLINE) return undefined;
 
 	const response = await fetchWithRetry(
@@ -59,7 +65,7 @@ export async function getLatestPiRelease(
 		{
 			headers: {
 				"User-Agent": getPiUserAgent(currentVersion),
-				accept: "application/json",
+				accept: "application/vnd.github+json",
 			},
 		},
 		{
@@ -69,36 +75,26 @@ export async function getLatestPiRelease(
 	);
 	if (!response.ok) return undefined;
 
-	const data = (await response.json()) as {
-		packageName?: unknown;
-		version?: unknown;
-		note?: unknown;
-	};
-	if (typeof data.version !== "string" || !data.version.trim()) {
-		return undefined;
+	const data: unknown = await response.json();
+	if (!Array.isArray(data)) return undefined;
+	let latest: string | undefined;
+	for (const tag of data as { name?: unknown }[]) {
+		const name = typeof tag.name === "string" ? tag.name : undefined;
+		if (!name?.startsWith("v")) continue;
+		const version = name.slice(1);
+		if (!valid(version)) continue;
+		if (latest === undefined || compare(version, latest) > 0) {
+			latest = version;
+		}
 	}
-	const packageName =
-		typeof data.packageName === "string" && data.packageName.trim() ? data.packageName.trim() : undefined;
-	const note = typeof data.note === "string" && data.note.trim() ? data.note.trim() : undefined;
-	return {
-		version: data.version.trim(),
-		packageName,
-		...(note ? { note } : {}),
-	};
+	if (latest === undefined) return undefined;
+	return { version: latest, url: `${RXPI_REPO_URL}/tree/v${latest}` };
 }
 
-export async function getLatestPiVersion(
-	currentVersion: string,
-	options: { timeoutMs?: number; retry?: boolean } = {},
-): Promise<string | undefined> {
-	return (await getLatestPiRelease(currentVersion, options))?.version;
-}
-
-export async function checkForNewPiVersion(currentVersion: string): Promise<LatestPiRelease | undefined> {
-	if (process.env.PI_SKIP_VERSION_CHECK) return undefined;
-
+/** Startup check: one attempt, never throws, returns a release only when it is newer. */
+export async function checkForNewRxpiVersion(currentVersion: string): Promise<LatestRxpiRelease | undefined> {
 	try {
-		const latestRelease = await getLatestPiRelease(currentVersion);
+		const latestRelease = await getLatestRxpiRelease(currentVersion);
 		if (latestRelease && isNewerPackageVersion(latestRelease.version, currentVersion)) {
 			return latestRelease;
 		}
