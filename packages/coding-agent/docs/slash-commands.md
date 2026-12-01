@@ -36,8 +36,8 @@ Extensions, prompt templates, and skills can add commands. The command menu in P
 |---|---|
 | `/copy` | Copy the last assistant message |
 | `/export [path]` | Export the session as HTML or JSONL |
-| `/share` | Upload the session and return a viewer link |
-| `/bug [description]` | Prepare a private bug report for the Pi developers |
+| `/share` | Create a private GitHub gist and return its link |
+| `/bug [description]` | Export a bug report zip to attach to a GitHub issue |
 
 Review a session before exporting or sharing it. Sessions can contain prompts, tool arguments, command output, file contents, and credentials exposed during the conversation.
 

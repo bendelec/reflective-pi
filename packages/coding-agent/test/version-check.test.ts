@@ -46,7 +46,7 @@ describe("version checks", () => {
 			TAGS_URL,
 			expect.objectContaining({
 				headers: expect.objectContaining({
-					"User-Agent": expect.stringMatching(/^pi\/0\.87\.1 /),
+					"User-Agent": expect.stringMatching(/^rxpi\/0\.87\.1 /),
 					accept: "application/vnd.github+json",
 				}),
 			}),
