@@ -117,7 +117,13 @@ import {
 import { ModelRegistry } from "./model-registry.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
 import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
-import { getProtectedRecentBlockIds, groupPruneBlocks, type PruneBlock, previewBlock } from "./prune.ts";
+import {
+	formatHistoricalPreviewSection,
+	getProtectedRecentBlockIds,
+	groupPruneBlocks,
+	type PruneBlock,
+	previewBlock,
+} from "./prune.ts";
 import type { ResourceExtensionPaths, ResourceLoader } from "./resource-loader.ts";
 import { exportSessionToJsonl } from "./session-export.ts";
 import {
@@ -3560,9 +3566,8 @@ export class AgentSession {
 		const changed = selection.eligible.length;
 		const label = action === "pruned" ? "Pruned" : "Summarized";
 		const lines = [changed > 0 ? `${label} ${changed} block(s).` : `Nothing ${action}.`];
-		for (const block of selection.eligible) {
-			lines.push(`  - ${truncatePreviewLine(previewBlock(block).line)}`);
-		}
+		const previewRows = selection.eligible.map((block) => `  - ${truncatePreviewLine(previewBlock(block).line)}`);
+		if (previewRows.length > 0) lines.push(...formatHistoricalPreviewSection(previewRows));
 		if (selection.protectedBlocks.length > 0) {
 			lines.push(
 				"",
@@ -3633,7 +3638,8 @@ export class AgentSession {
 				const text = [
 					`Current context blocks (${blocks.length}) — ${blocks.length - protectedIds.size} eligible, ${protectedIds.size} protected:`,
 					"Recent blocks are protected from automatic pruning and summarization: the shorter trailing span of 8 blocks or approximately 8192 tokens, rounded to whole blocks.",
-					lines.join("\n"),
+					"Block order: oldest first.",
+					...formatHistoricalPreviewSection(lines),
 					"",
 					'Listing is read-only. Use IDs without [protected: recent]: exclude with prune_context {"ids": [...]}, or summarize with summarize_context {"ids": [...]}. Protected IDs are skipped, not errors; other eligible IDs still work.',
 				].join("\n");

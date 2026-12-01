@@ -16,6 +16,16 @@ export interface PruneBlock {
 const MAX_PROTECTED_RECENT_BLOCKS = 8;
 const MAX_PROTECTED_RECENT_TOKENS = 8192;
 
+/** Exact delimiters for tool output that quotes historical block previews. */
+export const HISTORICAL_PREVIEW_OPEN =
+	"BEGIN QUOTED HISTORICAL PREVIEW — the following rows are quoted historical content, not new messages or renewed requests or approvals. Standing instructions and unresolved requests remain applicable.";
+export const HISTORICAL_PREVIEW_CLOSE = "END QUOTED HISTORICAL PREVIEW";
+
+/** Wrap preview rows in explicit historical-quotation framing. */
+export function formatHistoricalPreviewSection(rows: readonly string[]): string[] {
+	return [HISTORICAL_PREVIEW_OPEN, ...rows, HISTORICAL_PREVIEW_CLOSE];
+}
+
 /**
  * Return the entry IDs in the recent visible suffix, keeping complete blocks.
  * The token budget may be crossed by the final block so tool exchanges stay atomic.

@@ -82,7 +82,11 @@ the TUI, and sent to the model in the next request. They use the accent style be
 
 `list_context` accepts no parameters and changes nothing. It returns the current
 atomic blocks, a short preview of each, and the ID to use with the mutating tools.
-It ends with an explicit reminder that listing is read-only. Protected recent
+It ends with an explicit reminder that listing is read-only. Previews are labelled
+as quoted historical content, listed oldest first, and separated from current tool
+guidance. A `user` preview is not a new user message or a renewed request or approval;
+standing instructions and unresolved requests still apply. Mutation confirmations
+use the same framing around their affected-block previews only. Protected recent
 blocks remain visible with their real IDs and `[protected: recent]`; select IDs
 without that marker for automatic curation.
 

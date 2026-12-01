@@ -141,6 +141,14 @@ Each block has one single-line identity preview. Multi-message tool-exchange
 blocks add indented detail lines. Width determines truncation; the selector is a
 table of contents, not a reader.
 
+Agent tool responses explicitly frame preview rows as quoted historical content,
+with a beginning and end. `list_context` reports them oldest first. A preview
+labelled `user` is not a new user turn or a renewed request or approval. Prune and
+summary confirmations frame only affected-block previews; current status and
+retry guidance remain outside the quotation. This framing does not expire
+standing instructions or unresolved requests, and does not change IDs, ordering,
+selection, protection, or session projection.
+
 ```text
 user: fix the login bug
 

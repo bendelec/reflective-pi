@@ -2,6 +2,7 @@ import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
+import { HISTORICAL_PREVIEW_CLOSE, HISTORICAL_PREVIEW_OPEN } from "../../src/core/prune.ts";
 import { createHarness, getMessageText, type Harness } from "./harness.ts";
 
 describe("AgentSession setPruneState", () => {
@@ -183,7 +184,7 @@ describe("AgentSession setPruneState", () => {
 	it("prunes context via the prune_context tool", async () => {
 		const harness = track(await createHarness({ models: [{ id: "test-model", contextWindow: 1000 }] }));
 		harness.setResponses([fauxAssistantMessage("hello back")]);
-		await harness.session.prompt("hello");
+		await harness.session.prompt("APPROVE: remove history");
 
 		// Leading system message is part of the transcript (upstream v0.87.1).
 		expect(harness.session.messages.map((m) => m.role)).toEqual(["system", "user", "assistant"]);
@@ -198,9 +199,11 @@ describe("AgentSession setPruneState", () => {
 		]);
 		await harness.session.prompt("prune the first message");
 
-		// The first user message ("hello") is pruned from the live context.
-		const hello = harness.session.messages.find((m) => m.role === "user" && m.content === "hello");
-		expect(hello).toBeUndefined();
+		// The first user message is pruned from the live context.
+		const approval = harness.session.messages.find(
+			(m) => m.role === "user" && m.content === "APPROVE: remove history",
+		);
+		expect(approval).toBeUndefined();
 
 		// The success result is factual: what was pruned and how much remains.
 		const result = latestToolResult(harness);
@@ -212,6 +215,10 @@ describe("AgentSession setPruneState", () => {
 		expect(text).toContain("Pruned 1 block(s).");
 		expect(text).toContain("block(s) remain.");
 		expect(text).not.toContain(recentIds[0]);
+		expect(text).toContain(
+			`${HISTORICAL_PREVIEW_OPEN}\n  - user: APPROVE: remove history\n${HISTORICAL_PREVIEW_CLOSE}`,
+		);
+		expect(text.indexOf(HISTORICAL_PREVIEW_OPEN)).toBeLessThan(text.indexOf(HISTORICAL_PREVIEW_CLOSE));
 	});
 
 	it("keeps protected blocks during a mixed prune and guides a retry", async () => {
@@ -260,6 +267,8 @@ describe("AgentSession setPruneState", () => {
 		if (result?.role !== "toolResult") throw new Error("expected tool result");
 		expect(result.isError).toBe(false);
 		expect(toolResultText(result)).toContain("Nothing pruned");
+		expect(toolResultText(result)).not.toContain(HISTORICAL_PREVIEW_OPEN);
+		expect(toolResultText(result)).not.toContain(HISTORICAL_PREVIEW_CLOSE);
 		expect(harness.sessionManager.getPruneState(protectedId)).toBeUndefined();
 
 		harness.setResponses([
@@ -298,7 +307,7 @@ describe("AgentSession setPruneState", () => {
 	it("summarizes only eligible old blocks when protected ids are also selected", async () => {
 		const harness = track(await createHarness({ models: [{ id: "test-model", contextWindow: 1000 }] }));
 		harness.setResponses([fauxAssistantMessage("hello back")]);
-		await harness.session.prompt("hello");
+		await harness.session.prompt("APPROVE: summarize historical task");
 		const eligibleId = userEntryId(harness);
 		const recentIds = seedLaterVisibleBlocks(harness);
 		let summaryRequest = "";
@@ -319,9 +328,15 @@ describe("AgentSession setPruneState", () => {
 		expect(result?.role).toBe("toolResult");
 		if (result?.role !== "toolResult") throw new Error("expected tool result");
 		expect(result.isError).toBe(false);
-		expect(toolResultText(result)).toContain("Kept");
-		expect(toolResultText(result)).toContain(recentIds[recentIds.length - 1]);
-		expect(summaryRequest).toContain("hello");
+		const text = toolResultText(result);
+		expect(text).toContain("Kept");
+		expect(text).toContain(recentIds[recentIds.length - 1]);
+		expect(text).toContain(
+			`${HISTORICAL_PREVIEW_OPEN}\n  - user: APPROVE: summarize historical task\n${HISTORICAL_PREVIEW_CLOSE}`,
+		);
+		expect(text.indexOf("Summarized 1 block(s).")).toBeLessThan(text.indexOf(HISTORICAL_PREVIEW_OPEN));
+		expect(text.indexOf(HISTORICAL_PREVIEW_CLOSE)).toBeLessThan(text.indexOf("Kept 1 protected"));
+		expect(summaryRequest).toContain("APPROVE: summarize historical task");
 		expect(summaryRequest).not.toContain(`later visible block 8`);
 		expect(harness.sessionManager.getPruneState(eligibleId)).toBe("summarized");
 		expect(harness.sessionManager.getPruneState(recentIds[recentIds.length - 1])).toBeUndefined();
@@ -350,6 +365,8 @@ describe("AgentSession setPruneState", () => {
 		if (result?.role !== "toolResult") throw new Error("expected tool result");
 		expect(result.isError).toBe(false);
 		expect(toolResultText(result)).toContain("Nothing summarized");
+		expect(toolResultText(result)).not.toContain(HISTORICAL_PREVIEW_OPEN);
+		expect(toolResultText(result)).not.toContain(HISTORICAL_PREVIEW_CLOSE);
 		expect(harness.sessionManager.getPruneState(protectedId)).toBeUndefined();
 		expect(harness.getPendingResponseCount()).toBe(0);
 	});
@@ -980,7 +997,7 @@ describe("AgentSession setPruneState", () => {
 	it("lists blocks with ids via list_context", async () => {
 		const harness = track(await createHarness({ models: [{ id: "test-model", contextWindow: 1000 }] }));
 		harness.setResponses([fauxAssistantMessage("hello back")]);
-		await harness.session.prompt("hello");
+		await harness.session.prompt("APPROVE: list historical context");
 
 		const user = userEntryId(harness);
 		const recentIds = seedLaterVisibleBlocks(harness);
@@ -999,10 +1016,22 @@ describe("AgentSession setPruneState", () => {
 		expect(result!.isError).toBe(false);
 		const text = toolResultText(result!);
 		expect(text).toContain(user);
-		expect(text).toContain("user: hello");
+		expect(text).toContain("user: APPROVE: list historical context");
 		expect(text).toContain("Listing is read-only");
 		for (const id of recentIds) expect(text).toContain(id);
 		expect(text).toContain("[protected: recent]");
+		expect(text).toContain("Block order: oldest first.");
+		const previewStart = text.indexOf(HISTORICAL_PREVIEW_OPEN);
+		const approvalPreview = text.indexOf(`${user}  user: APPROVE: list historical context`);
+		const previewEnd = text.indexOf(HISTORICAL_PREVIEW_CLOSE);
+		expect(previewStart).toBeLessThan(approvalPreview);
+		expect(approvalPreview).toBeLessThan(previewEnd);
+		expect(text).toContain(`${recentIds[recentIds.length - 1]}  [protected: recent]`);
+		expect(text).toContain(`${HISTORICAL_PREVIEW_CLOSE}\n\nListing is read-only.`);
+		expect(text.indexOf(user)).toBeLessThan(text.indexOf(recentIds[0]));
+		for (let index = 1; index < recentIds.length; index++) {
+			expect(text.indexOf(recentIds[index - 1])).toBeLessThan(text.indexOf(recentIds[index]));
+		}
 	});
 
 	it("registers list_context as a read-only zero-parameter tool", async () => {
