@@ -8,7 +8,7 @@ DESTDIR ?=
 DIST := packages/coding-agent/dist
 LIBDIR := $(DESTDIR)$(PREFIX)/lib/rxpi
 BINDIR := $(DESTDIR)$(PREFIX)/bin
-ASSETS := package.json README.md CHANGELOG.md theme assets export-html docs examples photon_rs_bg.wasm
+ASSETS := package.json README.md CHANGELOG.md theme export-html docs examples photon_rs_bg.wasm
 NATIVE := packages/tui/native/linux/prebuilds
 
 .PHONY: all install uninstall
