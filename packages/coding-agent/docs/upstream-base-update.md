@@ -176,6 +176,39 @@ Isolated fixes that land after `v0.87.1` and are worth taking individually:
 - `ff72faba2` first-message session-file persistence — hand-port after step 2, do not pick
   blindly: it edits `session-manager.ts`
 
+### Selective follow-up (2026-11-23)
+
+Reviewed through `upstream/main` at `d91ac96a4` (latest release `v1.6.0`). Keep
+D7: no new baseline merge. The [render survey](render-performance.md) tracks
+TUI work and the two long-session resume crashes separately.
+
+For the retained CLI and provider code, prioritize these independent batches:
+
+1. **Session persistence:** `807a5c051` keeps the in-memory leaf consistent if a
+   write fails; `ff72faba2` persists the first user message before a reply arrives.
+   Check both with branch-local context edits and ensure setup-only sessions
+   still don't create a file. `8ddc44ec8` is a separate `--fork` improvement: it
+   opens the destination once rather than reopening it per entry.
+2. **Codex replay and credentials:** `69a699348` marks replayed Responses tool
+   calls as completed; `bde882c74` and `b2cb62923` keep rotated OAuth tokens from
+   being lost when refresh is cancelled or the process exits. `081a6e87f` shares
+   the auth lock across symlinked paths; `bb1a2b354` handles the WebSocket age limit.
+3. **Replay after interruption or curation:** `4438c58ba` answers every tool call
+   in an aborted batch; `02726086d` removes orphaned results in recovery and needs
+   adaptation to branch-local edits; `3bc6eebac` keeps Anthropic system updates
+   across omitted assistant messages.
+
+These are candidates, not applied changes. The old ChatGPT callback-port fix
+(`eeac84ca9`) targets a file the fork doesn't have. Keep catalog changes on the
+fork's deliberate-refresh path (D11); upstream now uses a different catalog.
+If updating retry handling, review `packages/ai/src/utils/retry.ts` and its tests
+as a unit rather than stacking overlapping classifier fixes.
+
+Update (2026-12-01): the session-persistence, replay, and stream-parsing batches
+were reviewed and applied as adapted cherry-picks (see git log around
+`5ea20e0c3`..`512e6ae08` and the Batch A/B commits). The render-performance
+scroll path remains deferred.
+
 ## Out of scope here
 
 MCP/codemode adoption (needs a decision on `quickjs-wasi` and on stateless Streamable HTTP,

@@ -19,6 +19,53 @@ fix is already present. Later upstream memory changes `54c19a25` and `e792ba13` 
 not adopted: neither addresses these CPU paths, and one uses V8-specific string
 flattening. The installed fork uses Bun.
 
+### Follow-up survey (2026-11-23)
+
+Checked the changes from our last integrated release, `v0.87.1`, through
+`upstream/main` at `d91ac96a4` (latest release: `v1.6.0`). No upstream change
+removes the full-history work from ordinary redraws during streaming.
+
+- **`b7bb7ca90` (fullscreen scrolling):** Reuses the previous frame's layout on
+  scroll-only requests, so they scale with visible rows rather than transcript
+  length. Content changes, focused input, and resizes still do a full render.
+  The bundled container caching cuts copies but still visits every child, and
+  changes the extension render contract to return read-only arrays. Port the
+  scroll-only path separately if fullscreen scroll latency matters; the whole
+  patch does not apply to this fork.
+- **`0f21a3319` (highlighting and Markdown caching):** Overlaps with the retained
+  assistant components and incremental Markdown in `78c14cdbf`. Consider the
+  isolated highlighter improvements only if profiles show that cost remains high.
+- **`8a2ebd385` (nested blockquotes):** Applied the renderer fix and its
+  regression test. It prevents runaway rendering at narrow widths; it does not
+  change transcript scaling.
+
+Two separate resume failures are worth fixing before a TUI redesign: `5b5be2c31`
+replaces an unbounded spread when rendering large tool results, and `cb1205e46`
+removes the same argument-limit failure when building context from a long
+post-compaction path. The latter needs a small hand-port because the fork writes
+branch-local context edits into that path. Neither fixes routine redraw time.
+(Both applied 2026-12-01 as `48fd73ade` and `5ea20e0c3`.)
+
+The next performance pass should measure startup/resume separately from per-frame
+work. Replay a fixed active response against increasing amounts of distinct
+history in regular and fullscreen modes, separating spinner, streaming, scroll,
+resize, and branch navigation. Then target ordinary frames: retain stable history
+separately from the changing tail, so the latter doesn't require walking and
+copying the former on every update. Keep full history available for navigation
+and rebuild it on explicit invalidation, not on each frame.
+
+A regular-mode replay using the benchmark below with distinct prose and only the
+history count varied confirms the growth on the current fork. Mean render time
+per frame (single run, no PTY):
+
+| Prior assistant messages | Unchanged frame | Streaming frame |
+| ---: | ---: | ---: |
+| 300 | 2.6 ms | 3.9 ms |
+| 3,000 | 21.5 ms | 27.6 ms |
+
+Unchanged frames wrote zero bytes in both runs: the cost grew even when there was
+nothing new to send to the terminal.
+
 ## Behavior and changes
 
 Previously, each assistant delta created fresh Markdown components for all its
