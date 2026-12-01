@@ -79,15 +79,11 @@ harness we want to use every day. UI primitives and anything that switches
 main-session state live in core; provider, channel, and policy logic stay in
 extensions on top of core APIs.
 
-1. **Viewport-bounded rendering (core).** The caching hotfix delayed the
-   slowdown on very long sessions but did not remove it: the render path still
-   considers the whole history, and cached lines accumulate with session
-   length. Goal: render and diff only components intersecting the visible
-   viewport, treat committed terminal scrollback as immutable, and evict caches
-   above it, so per-frame cost and memory are O(viewport). First step: scout
-   the render/diff pipeline for remaining full-history walks and measure our
-   cost separately from VS Code's embedded-terminal cost (same session, native
-   terminal vs VS Code).
+1. **Viewport-bounded fullscreen rendering (core; implemented in 0.88.1).**
+   Fullscreen draws visible rows and remeasures new, dirty, or still-updating
+   messages. Width changes still reflow the full transcript, and rendered
+   lines remain cached, so memory still grows with the transcript. Regular
+   mode is unchanged. Konsole and the VS Code terminal were both smoke-tested.
 2. **Named model tier profiles (core + workspace extension).** Named profiles
    mapping three tiers (`high`, `mid`, `low`) to provider/model pairs; one
    active profile; switching rewires the main session and all subagent prompt

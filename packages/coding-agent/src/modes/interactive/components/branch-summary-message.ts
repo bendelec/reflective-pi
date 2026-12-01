@@ -12,16 +12,24 @@ export class BranchSummaryMessageComponent extends Box {
 	private message: BranchSummaryMessage;
 	private markdownTheme: MarkdownTheme;
 
-	constructor(message: BranchSummaryMessage, markdownTheme: MarkdownTheme = getMarkdownTheme()) {
+	private readonly onChange?: (component: BranchSummaryMessageComponent) => void;
+
+	constructor(
+		message: BranchSummaryMessage,
+		markdownTheme: MarkdownTheme = getMarkdownTheme(),
+		onChange?: (component: BranchSummaryMessageComponent) => void,
+	) {
 		super(1, 1, (t) => theme.bg("customMessageBg", t));
 		this.message = message;
 		this.markdownTheme = markdownTheme;
+		this.onChange = onChange;
 		this.updateDisplay();
 	}
 
 	setExpanded(expanded: boolean): void {
 		this.expanded = expanded;
 		this.updateDisplay();
+		this.onChange?.(this);
 	}
 
 	override invalidate(): void {

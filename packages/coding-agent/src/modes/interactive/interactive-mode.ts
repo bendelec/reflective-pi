@@ -49,6 +49,8 @@ import {
 	TuiAltScreen,
 	TuiMainScreen,
 	visibleWidth,
+	WindowedDocument,
+	WindowedList,
 } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 import { spawn } from "child_process";
@@ -419,7 +421,8 @@ export class InteractiveMode {
 	private ui: TUI;
 	private mainScreenRenderState: TuiMainScreenRenderState | undefined;
 	private loadedResourcesContainer: Container;
-	private chatContainer: Container;
+	private chatContainer: WindowedList;
+	private readonly markChatItemDirty = (component: Component): void => this.chatContainer.markDirty(component);
 	private documentContainer: Container;
 	private transcriptScrollView: TuiLayouts.ScrollView | undefined;
 	private fullscreenLayoutRoot: Component | undefined;
@@ -588,11 +591,11 @@ export class InteractiveMode {
 		this.ui.setClearOnShrink(this.settingsManager.getClearOnShrink());
 		this.headerContainer = new Container();
 		this.loadedResourcesContainer = new Container();
-		this.chatContainer = new Container();
-		this.documentContainer = new Container();
-		this.documentContainer.addChild(this.headerContainer);
-		this.documentContainer.addChild(this.loadedResourcesContainer);
-		this.documentContainer.addChild(this.chatContainer);
+		this.chatContainer = new WindowedList();
+		this.documentContainer = new WindowedDocument(
+			[this.headerContainer, this.loadedResourcesContainer],
+			this.chatContainer,
+		);
 		this.pendingMessagesContainer = new Container();
 		this.statusContainer = new Container();
 		this.widgetContainerAbove = new Container();
@@ -2103,15 +2106,25 @@ export class InteractiveMode {
 		this.renderInitialMessages();
 	}
 
-	/**
-	 * Get a registered tool definition by name (for custom rendering).
-	 */
-	/**
-	 * Extension-registered definition, falling back to the built-in one. The renderer components take
-	 * whatever this returns, so they never reach into the tool registry themselves.
-	 */
-	private getRegisteredToolDefinition(toolName: string) {
-		return withBuiltInRenderers(toolName, this.session.getToolDefinition(toolName));
+	private addToolToChat(toolName: string, toolCallId: string, args: unknown): ToolExecutionComponent {
+		const definition = this.session.getToolDefinition(toolName);
+		const component = new ToolExecutionComponent(
+			toolName,
+			toolCallId,
+			args,
+			{
+				showImages: this.settingsManager.getShowImages(),
+				imageWidthCells: this.settingsManager.getImageWidthCells(),
+			},
+			withBuiltInRenderers(toolName, definition),
+			this.ui,
+			this.sessionManager.getCwd(),
+			this.markChatItemDirty,
+		);
+		component.setExpanded(this.toolOutputExpanded);
+		// Third-party renderers may update their components without calling the tool's invalidate callback.
+		this.chatContainer.addChild(component, Boolean(definition?.renderCall || definition?.renderResult));
+		return component;
 	}
 
 	private getMarkdownTransformers(): MarkdownTransformer[] {
@@ -3374,6 +3387,7 @@ export class InteractiveMode {
 						this.hiddenThinkingLabel,
 						this.outputPad,
 						this.getMarkdownTransformers(),
+						this.markChatItemDirty,
 					);
 					this.streamingMessage = event.message;
 					this.chatContainer.addChild(this.streamingComponent);
@@ -3390,20 +3404,7 @@ export class InteractiveMode {
 					for (const content of this.streamingMessage.content) {
 						if (content.type === "toolCall") {
 							if (!this.pendingTools.has(content.id)) {
-								const component = new ToolExecutionComponent(
-									content.name,
-									content.id,
-									content.arguments,
-									{
-										showImages: this.settingsManager.getShowImages(),
-										imageWidthCells: this.settingsManager.getImageWidthCells(),
-									},
-									this.getRegisteredToolDefinition(content.name),
-									this.ui,
-									this.sessionManager.getCwd(),
-								);
-								component.setExpanded(this.toolOutputExpanded);
-								this.chatContainer.addChild(component);
+								const component = this.addToolToChat(content.name, content.id, content.arguments);
 								this.pendingTools.set(content.id, component);
 							} else {
 								const component = this.pendingTools.get(content.id);
@@ -3466,20 +3467,7 @@ export class InteractiveMode {
 			case "tool_execution_start": {
 				let component = this.pendingTools.get(event.toolCallId);
 				if (!component) {
-					component = new ToolExecutionComponent(
-						event.toolName,
-						event.toolCallId,
-						event.args,
-						{
-							showImages: this.settingsManager.getShowImages(),
-							imageWidthCells: this.settingsManager.getImageWidthCells(),
-						},
-						this.getRegisteredToolDefinition(event.toolName),
-						this.ui,
-						this.sessionManager.getCwd(),
-					);
-					component.setExpanded(this.toolOutputExpanded);
-					this.chatContainer.addChild(component);
+					component = this.addToolToChat(event.toolName, event.toolCallId, event.args);
 					this.pendingTools.set(event.toolCallId, component);
 				}
 				component.markExecutionStarted();
@@ -3683,6 +3671,7 @@ export class InteractiveMode {
 
 		if (last && secondLast && last === this.lastStatusText && secondLast === this.lastStatusSpacer) {
 			this.lastStatusText.setText(theme.fg("dim", message));
+			this.chatContainer.markDirty(this.lastStatusText);
 			this.ui.requestRender();
 			return;
 		}
@@ -3708,14 +3697,10 @@ export class InteractiveMode {
 		}
 
 		if (this.streamingComponent) {
-			const streamingIndex = this.chatContainer.children.indexOf(this.streamingComponent);
-			if (streamingIndex >= 0) {
-				this.chatContainer.children.splice(streamingIndex, 0, component);
-				return;
-			}
+			this.chatContainer.insertBefore(this.streamingComponent, component, true);
+		} else {
+			this.chatContainer.addChild(component, true);
 		}
-
-		this.chatContainer.addChild(component);
 	}
 
 	private addMessageToChat(message: AgentMessage, options?: { populateHistory?: boolean }): void {
@@ -3744,20 +3729,28 @@ export class InteractiveMode {
 						this.outputPad,
 					);
 					component.setExpanded(this.toolOutputExpanded);
-					this.chatContainer.addChild(component);
+					this.chatContainer.addChild(component, renderer !== undefined);
 				}
 				break;
 			}
 			case "compactionSummary": {
 				this.chatContainer.addChild(new Spacer(1));
-				const component = new CompactionSummaryMessageComponent(message, this.getMarkdownThemeWithSettings());
+				const component = new CompactionSummaryMessageComponent(
+					message,
+					this.getMarkdownThemeWithSettings(),
+					this.markChatItemDirty,
+				);
 				component.setExpanded(this.toolOutputExpanded);
 				this.chatContainer.addChild(component);
 				break;
 			}
 			case "branchSummary": {
 				this.chatContainer.addChild(new Spacer(1));
-				const component = new BranchSummaryMessageComponent(message, this.getMarkdownThemeWithSettings());
+				const component = new BranchSummaryMessageComponent(
+					message,
+					this.getMarkdownThemeWithSettings(),
+					this.markChatItemDirty,
+				);
 				component.setExpanded(this.toolOutputExpanded);
 				this.chatContainer.addChild(component);
 				break;
@@ -3782,6 +3775,7 @@ export class InteractiveMode {
 						const component = new SkillInvocationMessageComponent(
 							skillBlock,
 							this.getMarkdownThemeWithSettings(),
+							this.markChatItemDirty,
 						);
 						component.setExpanded(this.toolOutputExpanded);
 						this.chatContainer.addChild(component);
@@ -3819,6 +3813,7 @@ export class InteractiveMode {
 					this.hiddenThinkingLabel,
 					this.outputPad,
 					this.getMarkdownTransformers(),
+					this.markChatItemDirty,
 				);
 				this.chatContainer.addChild(assistantComponent);
 				break;
@@ -3871,20 +3866,7 @@ export class InteractiveMode {
 				// Render tool call components
 				for (const content of message.content) {
 					if (content.type === "toolCall") {
-						const component = new ToolExecutionComponent(
-							content.name,
-							content.id,
-							content.arguments,
-							{
-								showImages: this.settingsManager.getShowImages(),
-								imageWidthCells: this.settingsManager.getImageWidthCells(),
-							},
-							this.getRegisteredToolDefinition(content.name),
-							this.ui,
-							this.sessionManager.getCwd(),
-						);
-						component.setExpanded(this.toolOutputExpanded);
-						this.chatContainer.addChild(component);
+						const component = this.addToolToChat(content.name, content.id, content.arguments);
 
 						if (message.stopReason === "aborted" || message.stopReason === "error") {
 							let errorMessage: string;
@@ -4400,6 +4382,7 @@ export class InteractiveMode {
 			for (const child of container.children) {
 				if (isExpandable(child)) {
 					child.setExpanded(expanded);
+					if (container === this.chatContainer) this.chatContainer.markDirty(child);
 				}
 			}
 		}
@@ -4671,7 +4654,7 @@ export class InteractiveMode {
 	private flushPendingBashComponents(): void {
 		for (const component of this.pendingBashComponents) {
 			this.pendingMessagesContainer.removeChild(component);
-			this.chatContainer.addChild(component);
+			this.chatContainer.addChild(component, this.bashComponent === component);
 		}
 		this.pendingBashComponents = [];
 	}
@@ -4891,6 +4874,7 @@ export class InteractiveMode {
 									child instanceof UserMessageComponent
 								) {
 									child.setOutputPad(padding);
+									this.chatContainer.markDirty(child);
 								}
 							}
 							if (this.streamingComponent) {
@@ -6704,13 +6688,13 @@ export class InteractiveMode {
 
 	private handleArminSaysHi(): void {
 		this.chatContainer.addChild(new Spacer(1));
-		this.chatContainer.addChild(new ArminComponent(this.ui));
+		this.chatContainer.addChild(new ArminComponent(this.ui), true);
 		this.ui.requestRender();
 	}
 
 	private handleDaxnuts(): void {
 		this.chatContainer.addChild(new Spacer(1));
-		this.chatContainer.addChild(new DaxnutsComponent(this.ui));
+		this.chatContainer.addChild(new DaxnutsComponent(this.ui), true);
 		this.ui.requestRender();
 	}
 
@@ -6777,8 +6761,8 @@ export class InteractiveMode {
 			this.pendingMessagesContainer.addChild(this.bashComponent);
 			this.pendingBashComponents.push(this.bashComponent);
 		} else {
-			// Show in chat immediately when agent is idle
-			this.chatContainer.addChild(this.bashComponent);
+			// Keep the spinner and streamed output live until the command completes.
+			this.chatContainer.addChild(this.bashComponent, true);
 		}
 		this.ui.requestRender();
 
@@ -6809,6 +6793,7 @@ export class InteractiveMode {
 			this.showError(`Bash command failed: ${error instanceof Error ? error.message : "Unknown error"}`);
 		}
 
+		if (this.bashComponent) this.chatContainer.setLive(this.bashComponent, false);
 		this.bashComponent = undefined;
 		this.ui.requestRender();
 	}

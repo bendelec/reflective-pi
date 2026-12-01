@@ -32,6 +32,7 @@ export class AssistantMessageComponent extends Container {
 	private isStreaming = false;
 	private thinkingVisibilityOverrides = new Map<number, boolean>();
 	private contentCache = new Map<string, CachedMarkdown>();
+	private readonly onChange?: (component: AssistantMessageComponent) => void;
 
 	constructor(
 		message?: AssistantMessage,
@@ -40,6 +41,7 @@ export class AssistantMessageComponent extends Container {
 		hiddenThinkingLabel = "Thinking...",
 		outputPad = 1,
 		markdownTransformers: readonly MarkdownTransformer[] = [],
+		onChange?: (component: AssistantMessageComponent) => void,
 	) {
 		super();
 
@@ -48,6 +50,7 @@ export class AssistantMessageComponent extends Container {
 		this.hiddenThinkingLabel = hiddenThinkingLabel;
 		this.outputPad = outputPad;
 		this.markdownTransformers = markdownTransformers;
+		this.onChange = onChange;
 
 		// Container for text/thinking content
 		this.contentContainer = new Container();
@@ -204,6 +207,7 @@ export class AssistantMessageComponent extends Container {
 		}
 
 		this.contentCache = nextContentCache;
+		this.onChange?.(this);
 	}
 
 	private getMarkdown(

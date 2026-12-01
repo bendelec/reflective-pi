@@ -13,16 +13,24 @@ export class SkillInvocationMessageComponent extends Box {
 	private skillBlock: ParsedSkillBlock;
 	private markdownTheme: MarkdownTheme;
 
-	constructor(skillBlock: ParsedSkillBlock, markdownTheme: MarkdownTheme = getMarkdownTheme()) {
+	private readonly onChange?: (component: SkillInvocationMessageComponent) => void;
+
+	constructor(
+		skillBlock: ParsedSkillBlock,
+		markdownTheme: MarkdownTheme = getMarkdownTheme(),
+		onChange?: (component: SkillInvocationMessageComponent) => void,
+	) {
 		super(1, 1, (t) => theme.bg("customMessageBg", t));
 		this.skillBlock = skillBlock;
 		this.markdownTheme = markdownTheme;
+		this.onChange = onChange;
 		this.updateDisplay();
 	}
 
 	setExpanded(expanded: boolean): void {
 		this.expanded = expanded;
 		this.updateDisplay();
+		this.onChange?.(this);
 	}
 
 	override invalidate(): void {

@@ -1,4 +1,5 @@
 import { Input } from "./components/input.ts";
+import type { ScrollContent } from "./components/windowed-document.ts";
 import { getKeybindings } from "./keybindings.ts";
 import type { Component, Focusable } from "./tui.ts";
 import { getGraphemeSegmenter, stripTerminalSequences, truncateToWidth, visibleWidth } from "./utils.ts";
@@ -154,23 +155,27 @@ export interface AltScreenSearchResult {
 
 /** Cache the searchable corpus and matches while rendered transcript lines remain unchanged. */
 export class AltScreenSearchIndex {
-	private sourceLines: string[] | undefined;
+	private sourceLines: readonly string[] | undefined;
+	private version: object | undefined;
 	private corpus: SearchCorpus | undefined;
 	private normalizedQuery: string | undefined;
 	private matches: AltScreenSearchMatch[] = [];
 
-	search(lines: readonly string[], query: string): AltScreenSearchResult {
-		let sourceChanged = this.sourceLines?.length !== lines.length;
-		if (!sourceChanged && this.sourceLines) {
+	search(lines: ScrollContent, query: string): AltScreenSearchResult {
+		const version = lines.version;
+		let sourceChanged = version !== undefined ? this.version !== version : this.sourceLines?.length !== lines.length;
+		if (version === undefined && !sourceChanged && this.sourceLines) {
 			for (let index = 0; index < lines.length; index++) {
-				if (this.sourceLines[index] === lines[index]) continue;
+				if (this.sourceLines[index] === lines.at(index)) continue;
 				sourceChanged = true;
 				break;
 			}
 		}
 		if (sourceChanged || !this.corpus) {
-			this.sourceLines = Array.from(lines);
-			this.corpus = buildSearchCorpus(lines);
+			const sourceLines = lines.slice();
+			this.version = version;
+			this.sourceLines = version === undefined ? sourceLines : undefined;
+			this.corpus = buildSearchCorpus(sourceLines);
 		}
 
 		const normalizedQuery = normalizeQuery(query);

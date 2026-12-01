@@ -1,7 +1,8 @@
 import type { ScrollView } from "./components/scroll-view.ts";
 import { allocateStackSizes, visibleStackEntries } from "./components/stack.ts";
+import { type ScrollContent, WindowedDocument } from "./components/windowed-document.ts";
 import { getLayoutNode } from "./layout-node.ts";
-import { cropKittyImageLine, getKittyImageMetadata, isImageLine } from "./terminal-image.ts";
+import { cropKittyImageLine, getKittyImageMetadata, getMaxKittyImageRows, isImageLine } from "./terminal-image.ts";
 import { type Component, CURSOR_MARKER, compositeTuiLine } from "./tui.ts";
 import {
 	extractAnsiCode,
@@ -29,7 +30,7 @@ export interface LayoutBox {
 	lines?: readonly string[];
 	lineOffset?: number;
 	scrollView?: ScrollView;
-	scrollContentLines?: readonly string[];
+	scrollContentLines?: ScrollContent;
 	layer: number;
 }
 
@@ -103,6 +104,47 @@ function updateClips(box: LayoutBox, parentClip: LayoutRect): void {
 	for (const child of box.children) updateClips(child, box.clip);
 }
 
+function layoutWindowedScroll(
+	context: LayoutContext,
+	scrollView: ScrollView,
+	document: WindowedDocument,
+	x: number,
+	y: number,
+	width: number,
+	height: number | undefined,
+	clip: LayoutRect,
+): LayoutBox {
+	const contentWidth = scrollView.getContentWidth(width);
+	const content = document.measure(contentWidth, (child) => renderCached(context, child, contentWidth));
+	const viewportHeight = height === undefined ? content.length : Math.max(0, Math.floor(height));
+	scrollView.updateLayout(content.length, viewportHeight, context.requestRender);
+	if (scrollView.primary || !context.primaryScrollView) context.primaryScrollView = scrollView;
+	const rect = { x, y, width, height: viewportHeight };
+	const box: LayoutBox = {
+		component: scrollView,
+		rect,
+		clip: intersect(clip, rect),
+		children: [],
+		scrollView,
+		scrollContentLines: content,
+		layer: 0,
+	};
+	const origin = y - scrollView.scrollTop;
+	for (const chunk of content.chunks(box.clip.y - origin, box.clip.y - origin + box.clip.height)) {
+		const chunkRect = { x, y: origin + chunk.row, width: contentWidth, height: chunk.lines.length };
+		box.children.push({
+			component: chunk.component,
+			rect: chunkRect,
+			clip: intersect(box.clip, chunkRect),
+			children: [],
+			parent: box,
+			lines: chunk.lines,
+			layer: 0,
+		});
+	}
+	return box;
+}
+
 function layoutComponent(
 	context: LayoutContext,
 	component: Component,
@@ -134,6 +176,9 @@ function layoutComponent(
 	}
 
 	if (node.type === "scroll") {
+		if (node.component instanceof WindowedDocument) {
+			return layoutWindowedScroll(context, node.state as ScrollView, node.component, x, y, safeWidth, height, clip);
+		}
 		const previousScrollTop = node.state.scrollTop;
 		const contentWidth = node.state.getContentWidth(safeWidth);
 		const childBox = layoutComponent(
@@ -280,7 +325,9 @@ function replaceScrollbarCell(
 export function getScrollbarGeometry(box: LayoutBox, includeHiddenAuto = false): ScrollbarGeometry | undefined {
 	if (!box.scrollView || box.rect.width <= 0 || box.rect.height <= 0) return undefined;
 
-	const contentHeight = box.children[0]?.rect.height ?? box.scrollContentLines?.length ?? 0;
+	const contentHeight = box.scrollContentLines?.version
+		? box.scrollContentLines.length
+		: (box.children[0]?.rect.height ?? box.scrollContentLines?.length ?? 0);
 	const trackHeight = box.rect.height;
 	const canRevealHiddenAuto = includeHiddenAuto && box.scrollView.scrollbar === "auto" && contentHeight > trackHeight;
 	if (!box.scrollView.isScrollbarVisible && !canRevealHiddenAuto) return undefined;
@@ -357,8 +404,11 @@ function paintBox(box: LayoutBox, screen: string[], totalWidth: number): void {
 	for (const child of box.children) paintBox(child, screen, totalWidth);
 
 	if (box.scrollView && box.scrollContentLines && box.scrollView.scrollTop > 0 && box.rect.height > 0) {
-		for (let imageRow = box.scrollView.scrollTop - 1; imageRow >= 0; imageRow--) {
-			const imageLine = box.scrollContentLines[imageRow] ?? "";
+		const top = box.scrollView.scrollTop;
+		// An image farther above the viewport cannot overlap it, even across blank chunks.
+		const first = Math.max(0, top - getMaxKittyImageRows() + 1);
+		for (let imageRow = top - 1; imageRow >= first; imageRow--) {
+			const imageLine = box.scrollContentLines.at(imageRow) ?? "";
 			const metadata = getKittyImageMetadata(imageLine);
 			if (metadata) {
 				const hiddenRows = box.scrollView.scrollTop - imageRow;

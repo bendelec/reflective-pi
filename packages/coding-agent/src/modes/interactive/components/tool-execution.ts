@@ -79,6 +79,7 @@ export class ToolExecutionComponent extends Container {
 		{ sourceData: string; sourceMimeType: string; data: string; mimeType: string }
 	> = new Map();
 	private hideComponent = false;
+	private readonly onChange: ((component: ToolExecutionComponent) => void) | undefined;
 
 	constructor(
 		toolName: string,
@@ -88,6 +89,7 @@ export class ToolExecutionComponent extends Container {
 		toolDefinition: ToolRenderers | ToolDefinition<any, any, any> | undefined,
 		ui: TUI,
 		cwd: string,
+		onChange?: (component: ToolExecutionComponent) => void,
 	) {
 		super();
 		this.toolName = toolName;
@@ -98,6 +100,7 @@ export class ToolExecutionComponent extends Container {
 		this.imageWidthCells = options.imageWidthCells ?? 60;
 		this.ui = ui;
 		this.cwd = cwd;
+		this.onChange = onChange;
 
 		this.addChild(new Spacer(1));
 
@@ -189,6 +192,7 @@ export class ToolExecutionComponent extends Container {
 	updateArgs(args: any): void {
 		this.args = args;
 		this.argsPending = true;
+		this.onChange?.(this);
 		this.ui.requestRender();
 	}
 
@@ -315,6 +319,7 @@ export class ToolExecutionComponent extends Container {
 
 	private updateDisplay(): void {
 		this.argsPending = false;
+		this.onChange?.(this);
 		const bgFn = this.isPartial
 			? (text: string) => theme.bg("toolPendingBg", text)
 			: this.result?.isError

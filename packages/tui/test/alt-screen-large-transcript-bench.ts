@@ -14,7 +14,9 @@
  * final assistant message, and width changes that invalidate Markdown caches.
  *
  * Run from the repository root:
- *   node --experimental-strip-types packages/tui/test/alt-screen-large-transcript-bench.ts
+ *   PI_BENCH_COMPONENTS=10000 node --experimental-strip-types packages/tui/test/alt-screen-large-transcript-bench.ts
+ * Omit PI_BENCH_COMPONENTS to use the default of 2,500 messages.
+ * Set PI_BENCH_WINDOWED=0 to run the same workload with full-history layout.
  */
 
 import { performance } from "node:perf_hooks";
@@ -22,14 +24,29 @@ import { Markdown, type MarkdownTheme } from "../src/components/markdown.ts";
 import { ScrollView } from "../src/components/scroll-view.ts";
 import { Text } from "../src/components/text.ts";
 import { VStack } from "../src/components/v-stack.ts";
+import { WindowedDocument, WindowedList } from "../src/components/windowed-document.ts";
 import type { Terminal } from "../src/terminal.ts";
 import { Container } from "../src/tui.ts";
 import { TuiAltScreen } from "../src/tui-alt-screen.ts";
 
 const COLUMNS = 80;
 const ROWS = 50;
-const COMPONENT_COUNT = 2_500;
+const COMPONENT_COUNT = Number(process.env.PI_BENCH_COMPONENTS ?? 2_500);
 const WARMUP_FRAMES = 20;
+const WINDOWED = process.env.PI_BENCH_WINDOWED !== "0";
+
+if (!Number.isSafeInteger(COMPONENT_COUNT) || COMPONENT_COUNT < 1) {
+	throw new Error("PI_BENCH_COMPONENTS must be a positive integer");
+}
+
+let markdownRenders = 0;
+
+class CountingMarkdown extends Markdown {
+	override render(width: number): string[] {
+		markdownRenders++;
+		return super.render(width);
+	}
+}
 
 const theme: MarkdownTheme = {
 	heading: (text) => text,
@@ -112,19 +129,21 @@ const header = new Container();
 header.addChild(new Text("pi benchmark\nheader line", 0, 0));
 const resources = new Container();
 resources.addChild(new Text("resource", 0, 0));
-const chat = new Container();
+const chat = WINDOWED ? new WindowedList() : new Container();
 let streamingMarkdown: Markdown | undefined;
 for (let index = 0; index < COMPONENT_COUNT; index++) {
-	const markdown = new Markdown(index % 2 === 0 ? userMarkdown : assistantMarkdown, 1, 0, theme);
+	const markdown = new CountingMarkdown(index % 2 === 0 ? userMarkdown : assistantMarkdown, 1, 0, theme);
 	chat.addChild(markdown);
 	if (index === COMPONENT_COUNT - 1) streamingMarkdown = markdown;
 }
 if (!streamingMarkdown) throw new Error("Benchmark requires at least one assistant Markdown component");
 
-const document = new Container();
-document.addChild(header);
-document.addChild(resources);
-document.addChild(chat);
+const document = chat instanceof WindowedList ? new WindowedDocument([header, resources], chat) : new Container();
+if (!WINDOWED) {
+	document.addChild(header);
+	document.addChild(resources);
+	document.addChild(chat);
+}
 
 const transcript = new ScrollView(document, { follow: "none", primary: true });
 const dock = new VStack([new Text("editor\nfooter", 0, 0)]);
@@ -143,21 +162,28 @@ transcript.scrollTo(Math.floor(totalLines / 2));
 for (let frame = 0; frame < WARMUP_FRAMES; frame++) tui.renderNow();
 
 function measure(name: string, frames: number, beforeFrame: (frame: number) => void): void {
+	const rendersBefore = markdownRenders;
 	const start = performance.now();
 	for (let frame = 0; frame < frames; frame++) {
 		beforeFrame(frame);
 		tui.renderNow();
 	}
 	const millisecondsPerFrame = (performance.now() - start) / frames;
-	console.log(`${name}: ${millisecondsPerFrame.toFixed(3)} ms/frame (${frames} frames)`);
+	const rendersPerFrame = (markdownRenders - rendersBefore) / frames;
+	console.log(
+		`${name}: ${millisecondsPerFrame.toFixed(3)} ms/frame, ${rendersPerFrame.toFixed(1)} Markdown renders/frame (${frames} frames)`,
+	);
 }
 
-console.log(`components=${COMPONENT_COUNT} lines=${totalLines} viewport=${terminal.columns}x${terminal.rows}`);
+console.log(
+	`windowed=${WINDOWED} components=${COMPONENT_COUNT} lines=${totalLines} viewport=${terminal.columns}x${terminal.rows}`,
+);
 measure("steady", 200, () => {});
 transcript.scrollTo(Math.floor(totalLines / 2));
 measure("scroll", 200, () => transcript.scrollBy(1));
 measure("streaming", 100, (frame) => {
 	streamingMarkdown.setText(`${assistantMarkdown}\n\nstream ${"x".repeat(frame + 1)}`);
+	if (chat instanceof WindowedList) chat.markDirty(streamingMarkdown);
 });
 measure("resize", 10, (frame) => {
 	terminal.columns = frame % 2 === 0 ? COLUMNS - 1 : COLUMNS;
