@@ -324,6 +324,7 @@ export class Editor implements Component, Focusable {
 	private autocompleteList?: SelectList;
 	private autocompleteState: "regular" | "force" | null = null;
 	private autocompletePrefix: string = "";
+	private autocompleteSnapshot?: { text: string; line: number; col: number };
 	private autocompleteMaxVisible: number = 5;
 	private autocompleteAbort?: AbortController;
 	private autocompleteDebounceTimer?: ReturnType<typeof setTimeout>;
@@ -749,6 +750,18 @@ export class Editor implements Component, Focusable {
 		if (kb.matches(data, "tui.editor.undo")) {
 			this.undo();
 			return;
+		}
+
+		// Don't accept suggestions for an earlier input while an async refresh is pending.
+		const autocompleteSnapshot = this.autocompleteSnapshot;
+		if (
+			autocompleteSnapshot &&
+			(kb.matches(data, "tui.select.confirm") || kb.matches(data, "tui.input.tab")) &&
+			(autocompleteSnapshot.line !== this.state.cursorLine ||
+				autocompleteSnapshot.col !== this.state.cursorCol ||
+				autocompleteSnapshot.text !== this.getText())
+		) {
+			this.cancelAutocomplete();
 		}
 
 		// Handle autocomplete mode
@@ -2406,6 +2419,7 @@ export class Editor implements Component, Focusable {
 			return;
 		}
 
+		this.autocompleteSnapshot = { text: snapshotText, line: snapshotLine, col: snapshotCol };
 		this.applyAutocompleteSuggestions(suggestions, options.force ? "force" : "regular");
 		this.tui.requestRender();
 	}
@@ -2452,6 +2466,7 @@ export class Editor implements Component, Focusable {
 		this.autocompleteState = null;
 		this.autocompleteList = undefined;
 		this.autocompletePrefix = "";
+		this.autocompleteSnapshot = undefined;
 	}
 
 	private cancelAutocomplete(): void {

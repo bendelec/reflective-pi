@@ -1,4 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { type Component, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { AgentSession } from "../../../core/agent-session.ts";
 import { areExperimentalFeaturesEnabled } from "../../../core/experimental.ts";
@@ -53,6 +54,7 @@ interface SessionStats {
 	usageTotals: UsageTotals;
 	latestCacheHitRate: number | undefined;
 	contextUsage: ContextUsage | undefined;
+	profileName: string;
 }
 
 /**
@@ -150,13 +152,17 @@ export class FooterComponent implements Component {
 			usageTotals,
 			latestCacheHitRate,
 			contextUsage,
+			// Profile activation is recorded in the session, so it shares the entry-count cache.
+			profileName: sanitizeStatusText(
+				stripVTControlCharacters(this.session.activeModelProfile ?? "").replace(/\p{Cc}/gu, " "),
+			),
 		};
 		return this.sessionStats;
 	}
 
 	render(width: number): string[] {
 		const state = this.session.state;
-		const { usageTotals, latestCacheHitRate, contextUsage } = this.getSessionStats();
+		const { usageTotals, latestCacheHitRate, contextUsage, profileName } = this.getSessionStats();
 		const contextWindow = contextUsage?.contextWindow ?? state.model?.contextWindow ?? 0;
 		const contextPercentValue = contextUsage?.percent ?? 0;
 		const contextPercent = contextUsage?.percent !== null ? contextPercentValue.toFixed(1) : "?";
@@ -277,8 +283,17 @@ export class FooterComponent implements Component {
 		const remainder = statsLine.slice(statsLeft.length); // padding + rightSide
 		const dimRemainder = theme.fg("dim", remainder);
 
-		const pwdLine = truncateToWidth(theme.fg("dim", pwd), width, theme.fg("dim", "..."));
-		const lines = [pwdLine, dimStatsLeft + dimRemainder];
+		let locationLine = truncateToWidth(pwd, width, "...");
+		if (profileName && width >= 2 * minPadding + 2) {
+			// Give a long path and a long profile roughly half the row each, but use
+			// the whole available gap if the path is short.
+			const profileBudget = Math.max(Math.floor((width - minPadding) / 2), width - visibleWidth(pwd) - minPadding);
+			const profile = truncateToWidth(profileName, profileBudget, "…");
+			const leftBudget = width - visibleWidth(profile) - minPadding;
+			const location = truncateToWidth(pwd, leftBudget, "...");
+			locationLine = location + " ".repeat(width - visibleWidth(location) - visibleWidth(profile)) + profile;
+		}
+		const lines = [theme.fg("dim", locationLine), dimStatsLeft + dimRemainder];
 
 		// Add extension statuses on a single line, sorted by key alphabetically
 		const extensionStatuses = this.footerData.getExtensionStatuses();

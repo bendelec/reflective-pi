@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
+import type { Api, AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
 import {
 	type AssistantMessage,
 	type ImageContent,
@@ -96,6 +96,7 @@ import { FooterDataProvider, type ReadonlyFooterDataProvider } from "../../core/
 import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/http-dispatcher.ts";
 import { type AppKeybinding, KeybindingsManager } from "../../core/keybindings.ts";
 import { createCompactionSummaryMessage, createCustomMessage } from "../../core/messages.ts";
+import { isModelTier, MODEL_TIERS } from "../../core/model-profiles.ts";
 import {
 	defaultModelPerProvider,
 	findExactModelReferenceMatch,
@@ -691,12 +692,19 @@ export class InteractiveMode {
 		const modelCommand = slashCommands.find((command) => command.name === "model");
 		if (modelCommand) {
 			modelCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null => {
+				const query = prefix.trim();
+				// A complete tier is already a command argument; Enter should submit it as typed.
+				if (isModelTier(query)) return null;
+
+				const tiers = MODEL_TIERS.filter((tier) => tier.startsWith(query)).map((tier) => ({
+					value: tier,
+					label: tier,
+					description: "Model profile tier",
+				}));
 				const models =
 					this.session.scopedModels.length > 0
 						? this.session.scopedModels.map((s) => s.model)
 						: this.session.modelRuntime.getAvailableSnapshot();
-
-				if (models.length === 0) return null;
 
 				// Create items with provider/id format
 				const items = models.map((m) => ({
@@ -706,11 +714,24 @@ export class InteractiveMode {
 					label: `${m.provider}/${m.id}`,
 				}));
 
-				return createFuzzyAutocompleteItems(items, prefix, getModelSearchText, (item) => ({
+				const modelMatches = createFuzzyAutocompleteItems(items, prefix, getModelSearchText, (item) => ({
 					value: item.label,
 					label: item.id,
 					description: item.provider,
 				}));
+				return [...tiers, ...(modelMatches ?? [])];
+			};
+		}
+
+		const modelProfileCommand = slashCommands.find((command) => command.name === "model-profile");
+		if (modelProfileCommand) {
+			modelProfileCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null => {
+				return createFuzzyAutocompleteItems(
+					this.session.getModelProfileNames(),
+					prefix,
+					(profileName) => profileName,
+					(profileName) => ({ value: profileName, label: profileName }),
+				);
 			};
 		}
 
@@ -2147,6 +2168,7 @@ export class InteractiveMode {
 			sessionManager: this.sessionManager,
 			modelRegistry: extensionRunner.getModelRegistry(),
 			model: this.session.model,
+			resolveModelTier: (tier) => this.session.resolveModelTier(tier),
 			scopedModels: this.session.scopedModels,
 			thinkingLevel: this.session.thinkingLevel,
 			isIdle: () => this.session.isIdle,
@@ -3088,6 +3110,14 @@ export class InteractiveMode {
 				const searchTerm = text.startsWith("/model ") ? text.slice(7).trim() : undefined;
 				this.editor.setText("");
 				await this.handleModelCommand(searchTerm);
+				return;
+			}
+			if (text === "/model-profile" || text.startsWith("/model-profile ")) {
+				const profileName = text.startsWith("/model-profile ")
+					? text.slice("/model-profile".length).trim()
+					: undefined;
+				this.editor.setText("");
+				await this.handleModelProfileCommand(profileName);
 				return;
 			}
 			if (text === "/thinking" || text.startsWith("/thinking ")) {
@@ -4991,15 +5021,23 @@ export class InteractiveMode {
 			return;
 		}
 
+		if (isModelTier(searchTerm)) {
+			try {
+				const model = await this.session.setModelTier(searchTerm);
+				this.refreshSelectedModel(model);
+				this.showStatus(`Model tier: ${searchTerm} (${model.id})`);
+			} catch (error) {
+				this.showError(error instanceof Error ? error.message : String(error));
+			}
+			return;
+		}
+
 		const model = await this.findExactModelMatch(searchTerm);
 		if (model) {
 			try {
 				await this.session.setModel(model, { persist: false });
-				this.footer.invalidate();
-				this.updateEditorBorderColor();
+				this.refreshSelectedModel(model);
 				this.showStatus(`Model: ${model.id}`);
-				void this.maybeWarnAboutAnthropicSubscriptionAuth(model);
-				this.checkDaxnutsEasterEgg(model);
 			} catch (error) {
 				this.showError(error instanceof Error ? error.message : String(error));
 			}
@@ -5007,6 +5045,33 @@ export class InteractiveMode {
 		}
 
 		this.showModelSelector(searchTerm);
+	}
+
+	private refreshSelectedModel(model: Model<Api>): void {
+		this.footer.invalidate();
+		this.updateEditorBorderColor();
+		void this.maybeWarnAboutAnthropicSubscriptionAuth(model);
+		this.checkDaxnutsEasterEgg(model);
+	}
+
+	private async handleModelProfileCommand(profileName?: string): Promise<void> {
+		if (!profileName) {
+			const active = this.session.activeModelProfile;
+			const profiles = this.session.getModelProfileNames();
+			const activeMessage = active ? `Active model profile: ${active}` : "No active model profile";
+			const availableMessage =
+				profiles.length > 0 ? `Available model profiles: ${profiles.join(", ")}` : "No model profiles available";
+			this.showStatus(`${activeMessage}\n${availableMessage}`);
+			return;
+		}
+
+		try {
+			const model = await this.session.setModelProfile(profileName);
+			this.refreshSelectedModel(model);
+			this.showStatus(`Model profile: ${profileName} (${model.id})`);
+		} catch (error) {
+			this.showError(error instanceof Error ? error.message : String(error));
+		}
 	}
 
 	private async findExactModelMatch(searchTerm: string): Promise<Model<any> | undefined> {

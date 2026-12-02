@@ -40,6 +40,7 @@ import {
 	createCompactionSummaryMessage,
 	createCustomMessage,
 } from "./messages.ts";
+import type { ModelTier } from "./model-profiles.ts";
 export const CURRENT_SESSION_VERSION = 3;
 
 export interface SessionHeader {
@@ -77,6 +78,10 @@ export interface ModelChangeEntry extends SessionEntryBase {
 	type: "model_change";
 	provider: string;
 	modelId: string;
+	/** Present only when this change activates a session-wide model profile. */
+	modelProfile?: string;
+	/** Present only when this model was selected through a profile tier. */
+	modelTier?: ModelTier;
 }
 
 export interface UsageEntry extends SessionEntryBase {
@@ -1361,7 +1366,7 @@ export class SessionManager {
 	}
 
 	/** Append a model change as child of current leaf, then advance leaf. Returns entry id. */
-	appendModelChange(provider: string, modelId: string): string {
+	appendModelChange(provider: string, modelId: string, modelProfile?: string, modelTier?: ModelTier): string {
 		const entry: ModelChangeEntry = {
 			type: "model_change",
 			id: generateId(this.byId),
@@ -1369,9 +1374,32 @@ export class SessionManager {
 			timestamp: new Date().toISOString(),
 			provider,
 			modelId,
+			...(modelProfile === undefined ? {} : { modelProfile }),
+			...(modelTier === undefined ? {} : { modelTier }),
 		};
 		this._appendEntry(entry);
 		return entry.id;
+	}
+
+	/** Profiles belong to the session, not a particular conversation branch. */
+	getActiveModelProfile(): string | undefined {
+		for (let i = this.fileEntries.length - 1; i >= 0; i--) {
+			const entry = this.fileEntries[i];
+			if (entry.type === "model_change" && typeof entry.modelProfile === "string") {
+				return entry.modelProfile;
+			}
+		}
+		return undefined;
+	}
+
+	/** How the active branch's main model was selected: a profile tier, or undefined when set explicitly. */
+	getActiveModelTier(): ModelTier | undefined {
+		const branch = this.getBranch();
+		for (let i = branch.length - 1; i >= 0; i--) {
+			const entry = branch[i];
+			if (entry.type === "model_change") return entry.modelTier;
+		}
+		return undefined;
 	}
 
 	/** Append model-attributed usage that does not participate in LLM context. Returns the appended entry. */

@@ -16,6 +16,7 @@ type AssistantUsage = {
 
 function createSession(options: {
 	sessionName: string;
+	activeModelProfile?: string;
 	modelId?: string;
 	provider?: string;
 	reasoning?: boolean;
@@ -64,6 +65,9 @@ function createSession(options: {
 	}
 
 	const session = {
+		get activeModelProfile() {
+			return options.activeModelProfile;
+		},
 		state: {
 			model: {
 				id: options.modelId ?? "test-model",
@@ -129,6 +133,28 @@ describe("FooterComponent width handling", () => {
 		for (const line of lines) {
 			expect(visibleWidth(line)).toBeLessThanOrEqual(width);
 		}
+	});
+
+	it("right-aligns the active profile above the model and updates it when a profile is selected", () => {
+		const settings = { sessionName: "", activeModelProfile: undefined as string | undefined };
+		const session = createSession(settings);
+		const footer = new FooterComponent(session, createFooterData(1));
+		const width = 80;
+		expect(stripAnsi(footer.render(width)[0])).toBe("/tmp/project (main)");
+
+		settings.activeModelProfile = "gpt-codex";
+		session.sessionManager.getEntries().push({ type: "model_change", modelProfile: "gpt-codex" } as never);
+		const [location, model] = footer.render(width).map(stripAnsi);
+		expect(location).toBe(`/tmp/project (main)${" ".repeat(52)}gpt-codex`);
+		expect(model.endsWith("test-model")).toBe(true);
+	});
+
+	it("fits both the location and a long, wide profile into a narrow footer", () => {
+		const session = createSession({ sessionName: "wide session name", activeModelProfile: "模".repeat(30) });
+		const footer = new FooterComponent(session, createFooterData(1));
+		const location = stripAnsi(footer.render(17)[0]);
+		expect(visibleWidth(location)).toBe(17);
+		expect(location).toMatch(/^\/tmp.*模…$/);
 	});
 
 	it("keeps stats line within width for wide model and provider names", () => {

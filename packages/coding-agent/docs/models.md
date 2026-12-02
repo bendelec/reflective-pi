@@ -34,6 +34,26 @@ Run `/thinking` to select the thinking level for the current model. Press `Ctrl+
 
 A session records model and thinking-level changes. Resuming the session restores them without changing defaults for new sessions.
 
+### Model tier profiles
+
+Define named profiles under `modelProfiles` in your [user settings](configuration.md#agent-directory), not the project's `.pi/settings.json`. Assign all three tiers an exact `provider/modelId` from your model picker. For example, with three custom models:
+
+```json
+{
+  "modelProfiles": {
+    "Local coding": {
+      "high": "ollama/coding-large",
+      "mid": "ollama/coding-medium",
+      "low": "ollama/coding-small"
+    }
+  }
+}
+```
+
+Run `/reload` after editing the file. `/model-profile` lists the profiles and shows the active one. `/model-profile Local coding` activates it for this session and switches the main model to `mid`. `/model high`, `/model mid`, and `/model low` switch the main model within the active profile. `/model` still opens the picker, and `/model provider/modelId` can select an unrelated model without changing the profile.
+
+Other sessions don't switch. A saved session remembers its profile when resumed, independently of its main model. A profile is shared across branches of the same session. An unavailable tier reports an error instead of choosing another model. Extensions can [resolve tiers at dispatch](extensions.md#context-and-session-changes).
+
 ## Connect local models
 
 Pi integrates directly with the llama.cpp router. The router discovers GGUF files and loads models on demand. Pi's `/llama` command manages the router, while `/model` selects one of its loaded models.

@@ -9,6 +9,7 @@ import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
 import { normalizePath, resolvePath } from "../utils/paths.ts";
 import { stripBom } from "../utils/text.ts";
 import { DEFAULT_HTTP_IDLE_TIMEOUT_MS, parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
+import type { ModelProfile } from "./model-profiles.ts";
 
 export interface CompactionModelOverride {
 	reserveTokens?: number;
@@ -119,6 +120,7 @@ export interface Settings {
 	lastChangelogVersion?: string;
 	defaultProvider?: string;
 	defaultModel?: string;
+	modelProfiles?: Record<string, ModelProfile>; // user settings only
 	defaultThinkingLevel?: ThinkingLevel;
 	modelThinkingLevels?: Record<string, ThinkingLevel>; // per-model default thinking level overrides keyed by "provider/modelId"
 	transport?: TransportSetting; // default: "auto"
@@ -506,6 +508,11 @@ export class SettingsManager {
 		}
 
 		return settings as Settings;
+	}
+
+	getModelProfiles(): Readonly<Record<string, ModelProfile>> {
+		const profiles = this.globalSettings.modelProfiles;
+		return profiles && typeof profiles === "object" && !Array.isArray(profiles) ? structuredClone(profiles) : {};
 	}
 
 	getGlobalSettings(): Settings {

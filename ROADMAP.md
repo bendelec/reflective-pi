@@ -84,13 +84,13 @@ extensions on top of core APIs.
    messages. Width changes still reflow the full transcript, and rendered
    lines remain cached, so memory still grows with the transcript. Regular
    mode is unchanged. Konsole and the VS Code terminal were both smoke-tested.
-2. **Named model tier profiles (core + workspace extension).** Named profiles
-   mapping three tiers (`high`, `mid`, `low`) to provider/model pairs; one
-   active profile; switching rewires the main session and all subagent prompt
-   templates in one go. Templates gain `tier:` frontmatter resolved at dispatch
-   through a core resolution API; legacy `model:` frontmatter stays as an
-   explicit override. Includes adapting the workspace extension (separate repo
-   at `~/.pi/agent/extensions/workspace`) to the new API.
+2. **Named model tier profiles (core + workspace extension).** User settings
+   define `high`, `mid`, and `low` provider/model pairs. `/model-profile` lists
+   profiles or activates one for the current session, switching the main model
+   to `mid`. `/model high|mid|low` selects a tier; a manual model choice leaves
+   the profile active for subagents. The workspace extension (separate repo at
+   `~/.pi/agent/extensions/workspace`) resolves template `tier:` at dispatch;
+   explicit `model:` still wins.
 3. **Generalize dynamic model discovery (extension-first).** The
    qwen-token-plan and openai-codex extensions prove the provider hook. Factor
    a shared `/v1/models`-style discovery helper instead of per-provider copies;
@@ -101,9 +101,12 @@ extensions on top of core APIs.
    dropdowns, text/number inputs, and modal overlays in `packages/tui`, exposed
    to extensions. The peer-channel extension then gets a running-session picker
    and an approval popup with timeout and message-budget fields, backed by a
-   live-session registry in the extension. Provider/model selection moves to
-   the same widgets. Mouse support is deferred: keyboard-first dialogs deliver
-   most of the value without fighting terminal-native text selection.
+   live-session registry in the extension. Use the same widgets to select and
+   edit model profiles, with provider and model pickers for each tier. Expose
+   enough via the extension API for the workspace extension to offer a subagent
+   menu: pick a background job and attach or cancel without typing its ID.
+   Mouse support is deferred: keyboard-first dialogs deliver most of the value
+   without fighting terminal-native text selection.
 5. **VS Code plugin (long term).** rxpi as backend via the SDK, webview UI for
    the frontend. A webview sidesteps terminal rendering entirely. The item-4
    API design should keep interaction logic separate from terminal presentation

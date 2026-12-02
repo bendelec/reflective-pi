@@ -55,6 +55,7 @@ import type { ExecOptions, ExecResult } from "../exec.ts";
 import type { ReadonlyFooterDataProvider } from "../footer-data-provider.ts";
 import type { KeybindingsManager } from "../keybindings.ts";
 import type { CustomMessage } from "../messages.ts";
+import type { ModelTier } from "../model-profiles.ts";
 import type { ModelRegistry } from "../model-registry.ts";
 import type { ScopedModel } from "../model-resolver.ts";
 import type {
@@ -325,6 +326,8 @@ export interface ExtensionContext {
 	modelRegistry: ModelRegistry;
 	/** Current model (may be undefined) */
 	model: Model<any> | undefined;
+	/** Look up a model in the session's active profile. Throws if the tier cannot be resolved. */
+	resolveModelTier(tier: ModelTier): Model<Api>;
 	/** Models scoped to this session (resolved from `--models` /
 	 *  `enabledModels` settings against the available catalogue). Same set
 	 *  the `/scoped-models` command shows. Empty when no scoping is
@@ -1846,6 +1849,7 @@ export interface ExtensionActions {
  */
 export interface ExtensionContextActions {
 	getModel: () => Model<any> | undefined;
+	resolveModelTier: ExtensionContext["resolveModelTier"];
 	getScopedModels: () => readonly ScopedModel[];
 	isIdle: () => boolean;
 	isProjectTrusted: () => boolean;

@@ -150,7 +150,7 @@ Pi records the initial prompt and tool set in the transcript's first system mess
 ### Context and session changes
 
 `ExtensionContext` provides the working directory, mode, UI, session manager, model runtime, abort signal, context usage, and controls for compaction and shutdown.
-Use `ctx.modelRegistry.streamSimple()` for provider-neutral nested model calls.
+Use `ctx.modelRegistry.streamSimple()` for provider-neutral nested model calls. `ctx.resolveModelTier("mid")` looks up a tier in the current session's [model profile](models.md#model-tier-profiles) and returns the registered model without switching the main model or checking credentials. It throws if no profile is active or the tier cannot be resolved. Resolve just before dispatch so a profile switch affects subsequent work.
 
 Command handlers receive `ExtensionCommandContext`, which adds operations for waiting until idle, reloading, tree navigation, and session replacement.
 These operations are command-only because calling them from lifecycle handlers can deadlock the runtime.

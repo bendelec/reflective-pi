@@ -360,6 +360,9 @@ export class ExtensionRunner {
 	private modelRegistry: ModelRegistry;
 	private errorListeners: Set<ExtensionErrorListener> = new Set();
 	private getModel: () => Model<any> | undefined = () => undefined;
+	private resolveModelTier: ExtensionContext["resolveModelTier"] = () => {
+		throw new Error("Model tier resolution requires an active session.");
+	};
 	private getScopedModels: () => readonly ScopedModel[] = () => [];
 	private isIdleFn: () => boolean = () => true;
 	private isProjectTrustedFn: () => boolean = () => true;
@@ -428,6 +431,7 @@ export class ExtensionRunner {
 
 		// Context actions (required)
 		this.getModel = contextActions.getModel;
+		this.resolveModelTier = contextActions.resolveModelTier;
 		this.getScopedModels = contextActions.getScopedModels;
 		this.isIdleFn = contextActions.isIdle;
 		this.isProjectTrustedFn = contextActions.isProjectTrusted;
@@ -841,6 +845,10 @@ export class ExtensionRunner {
 			get model() {
 				runner.assertActive();
 				return getModel();
+			},
+			resolveModelTier(tier) {
+				runner.assertActive();
+				return runner.resolveModelTier(tier);
 			},
 			get scopedModels() {
 				runner.assertActive();

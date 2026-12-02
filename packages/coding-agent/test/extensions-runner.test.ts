@@ -98,6 +98,9 @@ describe("ExtensionRunner", () => {
 
 	const extensionContextActions: ExtensionContextActions = {
 		getModel: () => undefined,
+		resolveModelTier: () => {
+			throw new Error("No active model profile");
+		},
 		isIdle: () => true,
 		isProjectTrusted: () => true,
 		getSignal: () => undefined,

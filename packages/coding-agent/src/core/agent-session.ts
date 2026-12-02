@@ -25,7 +25,7 @@ import type {
 	PrepareNextTurnContext,
 	ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
-import { contentText, getCurrentSystemMessage, retryDelayMs } from "@earendil-works/pi-ai";
+import { type Api, contentText, getCurrentSystemMessage, retryDelayMs } from "@earendil-works/pi-ai";
 import type {
 	AssistantMessage,
 	AuthResult,
@@ -114,6 +114,7 @@ import {
 	convertToLlm,
 	createContextStatusMessage,
 } from "./messages.ts";
+import { type ModelTier, resolveProfileTier } from "./model-profiles.ts";
 import { ModelRegistry } from "./model-registry.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
 import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
@@ -2320,21 +2321,71 @@ export class AgentSession {
 		});
 	}
 
+	get activeModelProfile(): string | undefined {
+		return this.sessionManager.getActiveModelProfile();
+	}
+
+	get activeModelTier(): ModelTier | undefined {
+		return this.sessionManager.getActiveModelTier();
+	}
+
+	getModelProfileNames(): string[] {
+		return Object.keys(this.settingsManager.getModelProfiles()).sort();
+	}
+
+	/** Resolve an exact provider/model pair from the active profile and current model registry. */
+	resolveModelTier(tier: ModelTier): Model<Api> {
+		const profile = this.activeModelProfile;
+		if (!profile) throw new Error("No active model profile. Use /model-profile <name> to select one.");
+		return resolveProfileTier(this.settingsManager.getModelProfiles(), profile, tier, (provider, id) =>
+			this._modelRuntime.getModel(provider, id),
+		);
+	}
+
+	/** Activate a profile; keep the current tier when the main model came from a tier, else use mid. */
+	async setModelProfile(name: string): Promise<Model<Api>> {
+		const tier = this.sessionManager.getActiveModelTier() ?? "mid";
+		const model = resolveProfileTier(this.settingsManager.getModelProfiles(), name, tier, (provider, id) =>
+			this._modelRuntime.getModel(provider, id),
+		);
+		await this._setModel(model, {}, name, tier);
+		return model;
+	}
+
+	async setModelTier(tier: ModelTier): Promise<Model<Api>> {
+		const profile = this.activeModelProfile;
+		if (!profile) throw new Error("No active model profile. Use /model-profile <name> to select one.");
+		const model = resolveProfileTier(this.settingsManager.getModelProfiles(), profile, tier, (provider, id) =>
+			this._modelRuntime.getModel(provider, id),
+		);
+		await this._setModel(model, {}, profile, tier);
+		return model;
+	}
+
 	/**
 	 * Set model directly.
 	 * Validates that auth is configured and saves to the session transcript.
 	 * Persists to global defaults only when options.persist is true.
 	 * @throws Error if no auth is configured for the model
 	 */
-	async setModel(model: Model<any>, options: ModelMutationOptions = {}): Promise<void> {
+	async setModel(model: Model<Api>, options: ModelMutationOptions = {}): Promise<void> {
+		await this._setModel(model, options);
+	}
+
+	private async _setModel(
+		model: Model<Api>,
+		options: ModelMutationOptions,
+		modelProfile?: string,
+		modelTier?: ModelTier,
+	): Promise<void> {
 		if (!(await this._modelRuntime.checkAuth(model.provider))) {
 			throw new Error(`No API key for ${model.provider}/${model.id}`);
 		}
 
 		const previousModel = this.model;
 		const thinkingLevel = this._getThinkingLevelForModelSwitch(model);
+		this.sessionManager.appendModelChange(model.provider, model.id, modelProfile, modelTier);
 		this.agent.state.model = model;
-		this.sessionManager.appendModelChange(model.provider, model.id);
 		if (options.persist) {
 			this.settingsManager.setDefaultModelAndProvider(model.provider, model.id);
 			this._addPersistedDefaultToNonEmptyScope(model);
@@ -3363,6 +3414,7 @@ export class AgentSession {
 			},
 			{
 				getModel: () => this.model,
+				resolveModelTier: (tier) => this.resolveModelTier(tier),
 				getScopedModels: () => this._scopedModels,
 				isIdle: () => this.isIdle,
 				isProjectTrusted: () => this.settingsManager.isProjectTrusted(),

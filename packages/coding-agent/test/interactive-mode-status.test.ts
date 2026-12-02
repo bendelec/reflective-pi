@@ -2,8 +2,11 @@ import { homedir } from "node:os";
 import * as path from "node:path";
 import { type AutocompleteProvider, CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
 import { beforeAll, describe, expect, test, vi } from "vitest";
+import { Editor } from "../../tui/src/components/editor.ts";
+import { WindowedList } from "../../tui/src/components/windowed-document.ts";
 import { type Component, Container, type Focusable, type TUI } from "../../tui/src/tui.ts";
 import { TuiMainScreen } from "../../tui/src/tui-main-screen.ts";
+import { defaultEditorTheme } from "../../tui/test/test-themes.ts";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 import type { AutocompleteProviderFactory } from "../src/core/extensions/types.ts";
 import type { SourceInfo } from "../src/core/source-info.ts";
@@ -79,7 +82,7 @@ describe("InteractiveMode.showStatus", () => {
 
 	test("coalesces immediately-sequential status messages", () => {
 		const fakeThis: any = {
-			chatContainer: new Container(),
+			chatContainer: new WindowedList(),
 			ui: { requestRender: vi.fn() },
 			lastStatusSpacer: undefined,
 			lastStatusText: undefined,
@@ -152,7 +155,7 @@ describe("InteractiveMode.setToolsExpanded", () => {
 			customHeader: undefined,
 			builtInHeader: header,
 			loadedResourcesContainer: { children: [loadedResourcesChild] },
-			chatContainer: { children: [chatChild] },
+			chatContainer: { children: [chatChild], markDirty: vi.fn() },
 			ui: { requestRender: vi.fn() },
 			showStatus: vi.fn(),
 		};
@@ -401,7 +404,7 @@ describe("InteractiveMode.setupAutocompleteProvider", () => {
 });
 
 describe("InteractiveMode.createBaseAutocompleteProvider", () => {
-	test("matches model command arguments across provider/model order", async () => {
+	function createModelAutocomplete(models: Array<{ id: string; provider: string; name: string }>) {
 		type TestModel = { id: string; provider: string; name: string };
 		type FakeInteractiveMode = {
 			session: {
@@ -422,10 +425,6 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
 				prototype: { createBaseAutocompleteProvider(this: FakeInteractiveMode): AutocompleteProvider };
 			}
 		).prototype.createBaseAutocompleteProvider;
-		const models = [
-			{ id: "gpt-5.2-codex", provider: "github-copilot", name: "GPT-5.2 Codex" },
-			{ id: "gpt-5.5", provider: "openai-codex", name: "GPT-5.5" },
-		];
 		const fakeThis: FakeInteractiveMode = {
 			session: {
 				scopedModels: [],
@@ -440,7 +439,14 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
 			fdPath: null,
 		};
 
-		const provider = createBaseAutocompleteProvider.call(fakeThis);
+		return createBaseAutocompleteProvider.call(fakeThis);
+	}
+
+	test("matches model command arguments across provider/model order", async () => {
+		const provider = createModelAutocomplete([
+			{ id: "gpt-5.2-codex", provider: "github-copilot", name: "GPT-5.2 Codex" },
+			{ id: "gpt-5.5", provider: "openai-codex", name: "GPT-5.5" },
+		]);
 		const line = "/model codexgpt";
 		const suggestions = await provider.getSuggestions([line], 0, line.length, {
 			signal: new AbortController().signal,
@@ -450,6 +456,31 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
 			"openai-codex/gpt-5.5",
 			"github-copilot/gpt-5.2-codex",
 		]);
+	});
+
+	test.each(["high", "mid", "low"])("submits /model %s on one Enter, even with a stale completion", async (tier) => {
+		const provider = createModelAutocomplete([{ id: `${tier}-model`, provider: "test", name: `${tier} model` }]);
+		const command = `/model ${tier}`;
+		const partial = command.slice(0, -1);
+		const options = { signal: new AbortController().signal };
+		const suggestions = await provider.getSuggestions([partial], 0, partial.length, options);
+		expect(suggestions?.items.map((item) => item.value)).toEqual([tier, `test/${tier}-model`]);
+		expect(await provider.getSuggestions([command], 0, command.length, options)).toBeNull();
+		const manual = `/model test/${tier}-model`;
+		expect((await provider.getSuggestions([manual], 0, manual.length, options))?.items[0]?.value).toBe(
+			`test/${tier}-model`,
+		);
+
+		const editor = new Editor(new TuiMainScreen(new VirtualTerminal()), defaultEditorTheme);
+		editor.setAutocompleteProvider(provider);
+		const submit = vi.fn();
+		editor.onSubmit = submit;
+		for (const char of partial) editor.handleInput(char);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		expect(editor.isShowingAutocomplete()).toBe(true);
+		editor.handleInput(tier.slice(-1));
+		editor.handleInput("\r"); // Don't wait for the pending autocomplete refresh.
+		expect(submit).toHaveBeenCalledExactlyOnceWith(command);
 	});
 
 	test("matches login command arguments by provider id and name", async () => {
