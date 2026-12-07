@@ -2,9 +2,22 @@
 
 ## [Unreleased]
 
+## [0.89.0] - 2026-12-07
+
+### Breaking Changes
+
+- Fullscreen is now the only TUI mode. Removed the `--tui-mode` flag, the `tuiMode` setting, and the `TuiMainScreen` export; the regular main-screen renderer is gone. Transcript-on-exit output is preserved through the fullscreen renderer's exit dump.
+
 ### Added
 
 - Bundled default `context-curation` skill, loaded as the lowest-priority skill source only when no user, project, or configured skill of that name exists. Disable with the `enableBuiltinSkills` setting or `--no-skills`.
+- Named model tier profiles (`high`/`mid`/`low`) stored in settings, with a per-session active profile: `/model high|mid|low` selects a tier, the status line shows the active profile, and switching profiles preserves a tier-based model choice. Subagent prompt templates can bind a tier instead of a fixed model id (workspace extension).
+
+### Fixed
+
+- Fullscreen rendering is bounded to the viewport: only visible messages and messages still updating are rendered, so very long sessions no longer slow down rendering or accumulate render-state memory.
+- Marking text in fullscreen now writes the PRIMARY selection (middle-click paste) instead of the explicit-copy CLIPBOARD, restoring the standard Linux two-clipboard separation. Explicit copy actions still write CLIPBOARD only.
+- `refreshModels()` no longer wipes a provider's known models when discovery returns an empty result (offline startup or a failed fetch); the previously known models are kept.
 
 ## [0.88.0] - 2026-12-01
 
