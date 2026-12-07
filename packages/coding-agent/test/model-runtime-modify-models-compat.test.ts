@@ -292,6 +292,25 @@ describe("extension provider model lifecycle", () => {
 		expect(await modelsStore.read("extension-dynamic")).toBeUndefined();
 	});
 
+	it("keeps known models when refreshModels returns an empty list", async () => {
+		const runtime = await ModelRuntime.create({
+			credentials: AuthStorage.inMemory(),
+			modelsStore: new InMemoryModelsStore(),
+			modelsPath: null,
+			allowModelNetwork: false,
+		});
+		runtime.registerProvider("extension-empty-refresh", {
+			baseUrl: "http://localhost:8080/v1",
+			apiKey: "local",
+			api: "openai-completions",
+			models: [{ ...model("configured"), baseUrl: "http://localhost:8080/v1" }],
+			refreshModels: async () => [],
+		});
+
+		await runtime.refresh({ allowNetwork: false });
+		expect(runtime.getModel("extension-empty-refresh", "configured")).toBeDefined();
+	});
+
 	it("applies legacy OAuth modifyModels after async credential initialization", async () => {
 		const runtime = await ModelRuntime.create({
 			credentials: AuthStorage.inMemory({

@@ -2,7 +2,7 @@ import assert from "node:assert";
 import { afterEach, describe, it } from "node:test";
 import { Editor } from "../src/components/editor.ts";
 import { KeybindingsManager, setKeybindings, TUI_KEYBINDINGS } from "../src/keybindings.ts";
-import { TuiMainScreen } from "../src/tui-main-screen.ts";
+import { TuiAltScreen } from "../src/tui-alt-screen.ts";
 import { defaultEditorTheme } from "./test-themes.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
@@ -18,7 +18,7 @@ describe("Editor prompt history keybindings", () => {
 				"tui.editor.historyNext": "ctrl+n",
 			}),
 		);
-		const editor = new Editor(new TuiMainScreen(new VirtualTerminal()), defaultEditorTheme);
+		const editor = new Editor(new TuiAltScreen(new VirtualTerminal()), defaultEditorTheme);
 		editor.addToHistory("older prompt");
 		editor.addToHistory("newer\nmultiline prompt");
 		editor.setText("draft");

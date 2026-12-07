@@ -20,7 +20,7 @@
 
 import { ProcessTerminal } from "../src/terminal.ts";
 import type { Component, TUI } from "../src/tui.ts";
-import { TuiMainScreen } from "../src/tui-main-screen.ts";
+import { TuiAltScreen } from "../src/tui-alt-screen.ts";
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -54,7 +54,7 @@ async function streamLines(buffer: Lines, label: string, count: number, delayMs:
 }
 
 async function main(): Promise<void> {
-	const ui: TUI = new TuiMainScreen(new ProcessTerminal());
+	const ui: TUI = new TuiAltScreen(new ProcessTerminal());
 	const buffer = new Lines();
 	ui.addChild(buffer);
 	ui.start();
@@ -98,7 +98,7 @@ async function main(): Promise<void> {
 main().catch((error) => {
 	// Ensure terminal is restored if something goes wrong.
 	try {
-		const ui: TUI = new TuiMainScreen(new ProcessTerminal());
+		const ui: TUI = new TuiAltScreen(new ProcessTerminal());
 		ui.stop();
 	} catch {
 		// Ignore restore errors.

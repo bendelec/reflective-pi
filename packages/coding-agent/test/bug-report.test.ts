@@ -4,7 +4,7 @@ import {
 	getKeybindings,
 	setKeybindings,
 	stripTerminalSequences,
-	TuiMainScreen,
+	TuiAltScreen,
 } from "@earendil-works/pi-tui";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
@@ -24,7 +24,7 @@ describe("bug report prompt", () => {
 		const keybindings = new KeybindingsManager();
 		setKeybindings(keybindings);
 		try {
-			const ui = new TuiMainScreen(new VirtualTerminal());
+			const ui = new TuiAltScreen(new VirtualTerminal());
 			const editorContainer = new Container();
 			const editor = new Editor(ui, getEditorTheme());
 			const session = {

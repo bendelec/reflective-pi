@@ -529,7 +529,9 @@ export function composeModelProvider(
 						const oauthCredential = context.credential?.type === "oauth" ? context.credential : undefined;
 						await context.publish({
 							update: () => {
-								if (refreshed) {
+								// An empty refresh result (offline phase, failed discovery) retains the
+								// last known catalogue instead of wiping models.json/extension models.
+								if (refreshed && refreshed.length > 0) {
 									// Validate before publishing the new synchronous list.
 									applyExtension(providerId, applyModelsJson(providerId, base?.getModels() ?? [], config), {
 										...extension,

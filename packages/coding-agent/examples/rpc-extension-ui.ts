@@ -26,7 +26,7 @@ import {
 	ProcessTerminal,
 	SelectList,
 	type TUI,
-	TuiMainScreen,
+	TuiAltScreen,
 } from "@earendil-works/pi-tui";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -276,7 +276,7 @@ async function main() {
 	// -- TUI setup --
 
 	const terminal = new ProcessTerminal();
-	const tui: TUI = new TuiMainScreen(terminal);
+	const tui: TUI = new TuiAltScreen(terminal);
 
 	const outputLog = new OutputLog();
 	const loadingIndicator = new LoadingIndicator();

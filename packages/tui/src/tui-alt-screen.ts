@@ -31,6 +31,7 @@ import {
 	setCapabilities,
 	type TerminalCapabilities,
 } from "./terminal-image.ts";
+import { BoundedTerminalWriter } from "./terminal-writer.ts";
 import {
 	type Component,
 	Container,
@@ -187,16 +188,17 @@ export interface TuiAltScreenOptions {
 	/** Automatically copy selected text to the clipboard on mouse release (default: true). */
 	copyOnSelect?: boolean;
 	/**
-	 * Copy selected text to the system clipboard. Return `true` on success, an error message to
-	 * display on failure, or `false` for a generic error. When omitted, the selection is copied
-	 * via an OSC 52 write.
+	 * Copy selected text to the system clipboard. `target` is `"primary"` for copy-on-select (marking
+	 * feeds the PRIMARY selection for middle-click paste, keeping it separate from the explicit-copy
+	 * CLIPBOARD) and `"clipboard"` for explicit copy actions. Return `true` on success, an error
+	 * message to display on failure, or `false` for a generic error. When omitted, the selection is
+	 * copied via an OSC 52 write.
 	 */
-	copySelection?: (text: string) => Promise<boolean | string>;
+	copySelection?: (text: string, target: "clipboard" | "primary" | "both") => Promise<boolean | string>;
 }
 
 /** Alternate-screen TUI with a scrollable, application-owned viewport. */
 export class TuiAltScreen extends TuiBase implements ViewportTUI {
-	readonly mode = "fullscreen" as const;
 	readonly [VIEWPORT_TUI] = true as const;
 	private previousScreen: string[] = [];
 	private lastDocument: string[] = [];
@@ -246,7 +248,10 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 	private readonly openUrl?: (url: string) => void;
 	private readonly onRightClickPaste?: () => void;
 	private copyOnSelect: boolean;
-	private readonly copySelection?: (text: string) => Promise<boolean | string>;
+	private readonly copySelection?: (
+		text: string,
+		target: "clipboard" | "primary" | "both",
+	) => Promise<boolean | string>;
 
 	constructor(
 		terminal: Terminal,
@@ -392,13 +397,14 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 			this.lastDocument = this.applyLineResets(documentLines.map((line) => line.replaceAll(CURSOR_MARKER, ""))).map(
 				(line) => (isImageLine(line) || visibleWidth(line) <= width ? line : sliceByColumn(line, 0, width, true)),
 			);
-			let buffer = `${BEGIN_SYNCHRONIZED_OUTPUT}${EXIT_ALT_SCREEN}${DISABLE_AUTOWRAP}`;
+			const output = new BoundedTerminalWriter((data) => this.terminal.write(data));
+			output.append(`${BEGIN_SYNCHRONIZED_OUTPUT}${EXIT_ALT_SCREEN}${DISABLE_AUTOWRAP}`);
 			for (let row = 0; row < this.lastDocument.length; row++) {
-				if (row > 0) buffer += "\r\n";
-				buffer += `\r\x1b[2K${this.lastDocument[row] ?? ""}`;
+				if (row > 0) output.append("\r\n");
+				output.append(`\r\x1b[2K${this.lastDocument[row] ?? ""}`);
 			}
-			buffer += `\x1b[0m${ENABLE_AUTOWRAP}\r\n\x1b[?25h${END_SYNCHRONIZED_OUTPUT}`;
-			this.terminal.write(buffer);
+			output.append(`\x1b[0m${ENABLE_AUTOWRAP}\r\n\x1b[?25h${END_SYNCHRONIZED_OUTPUT}`);
+			output.flush();
 		}
 		if (this.savedCapabilities) {
 			setCapabilities(this.savedCapabilities);
@@ -1445,16 +1451,21 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 	private async copySelectionToClipboard(): Promise<boolean> {
 		const text = this.getActiveSelectionText();
 		if (!text) return false;
-		return this.copyTextToClipboard(text);
+		// Marking text feeds only the PRIMARY selection, mirroring native terminal selection
+		// semantics and keeping it separate from the explicit-copy CLIPBOARD.
+		return this.copyTextToClipboard(text, "primary");
 	}
 
-	private async copyTextToClipboard(text: string): Promise<boolean> {
+	private async copyTextToClipboard(
+		text: string,
+		target: "clipboard" | "primary" | "both" = "clipboard",
+	): Promise<boolean> {
 		// Prefer an injected clipboard implementation (native clipboard + platform tools with a
 		// verified success path) when the host app provides one. A bare OSC 52 write can show
 		// "Copied!" while leaving the system clipboard untouched (e.g. macOS Terminal.app, tmux
 		// without OSC 52 clipboard passthrough), so only report success when it actually copies.
 		if (this.copySelection) {
-			const result = await this.copySelection(text);
+			const result = await this.copySelection(text, target);
 			const ok = result === true;
 			this.flash(
 				ok ? "Copied!" : typeof result === "string" ? result : "Copy failed",
@@ -1462,7 +1473,9 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 			);
 			return ok;
 		}
-		this.terminal.write(`\x1b]52;c;${Buffer.from(text).toString("base64")}\x07`);
+		const encoded = Buffer.from(text).toString("base64");
+		if (target !== "primary") this.terminal.write(`\x1b]52;c;${encoded}\x07`);
+		if (target !== "clipboard") this.terminal.write(`\x1b]52;p;${encoded}\x07`);
 		this.flash("Copied!");
 		return true;
 	}

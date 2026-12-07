@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import {
-	deleteKittyImage,
+	deleteAllKittyPlacements,
 	encodeITerm2,
 	encodeKitty,
 	getImageLineExtent,
@@ -11,7 +11,6 @@ import {
 } from "../src/terminal-image.ts";
 import type { Component, OverlayOptions } from "../src/tui.ts";
 import { TuiAltScreen } from "../src/tui-alt-screen.ts";
-import { TuiMainScreen } from "../src/tui-main-screen.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 class RecordingTerminal extends VirtualTerminal {
@@ -31,10 +30,10 @@ function staticComponent(lines: string[]): Component {
 
 // Regression tests for #11584: overlays left a hole where they intersected a terminal image.
 describe("overlays over terminal images", () => {
-	it("deletes a Kitty image under an overlay and redraws it after the overlay closes", async () => {
+	it("clears placements under an overlay and retransmits an uncached image after the overlay closes", async () => {
 		setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
 		const terminal = new RecordingTerminal(20, 6);
-		const tui = new TuiMainScreen(terminal);
+		const tui = new TuiAltScreen(terminal);
 		try {
 			const image = encodeKitty("AAAA", { columns: 4, rows: 4, imageId: 11584, moveCursor: false });
 			tui.addChild(staticComponent(["top", image, "", "", "", "bottom"]));
@@ -45,13 +44,14 @@ describe("overlays over terminal images", () => {
 			// Row 3 is the third image row, below the image line itself.
 			const overlay = tui.showOverlay(panel, { row: 3, col: 2, width: 8 } satisfies OverlayOptions);
 			await terminal.waitForRender();
-			assert.ok(terminal.writes.includes(deleteKittyImage(11584)), "the covered image is deleted");
-			assert.ok(!terminal.writes.includes("\x1b_Ga=T"), "the covered image is not drawn again");
+			assert.ok(terminal.writes.includes(deleteAllKittyPlacements()), "visible placements are deleted");
+			assert.ok(!terminal.writes.includes("\x1b_Ga=T"), "the covered image is not transmitted again");
 			assert.strictEqual(terminal.getViewport()[3]?.trimEnd(), "  PANEL");
 
 			terminal.writes = "";
 			overlay.hide();
 			await terminal.waitForRender();
+			// Without registered placement metadata the uncovered image is transmitted again.
 			assert.ok(terminal.writes.includes(image), "the image is drawn again once uncovered");
 		} finally {
 			tui.stop();
@@ -62,7 +62,7 @@ describe("overlays over terminal images", () => {
 	it("keeps images whose rows the overlay does not touch", async () => {
 		setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
 		const terminal = new RecordingTerminal(20, 6);
-		const tui = new TuiMainScreen(terminal);
+		const tui = new TuiAltScreen(terminal);
 		try {
 			const image = encodeKitty("AAAA", { columns: 4, rows: 2, imageId: 11585, moveCursor: false });
 			tui.addChild(staticComponent([image, "", "text", "", "", ""]));
@@ -72,7 +72,8 @@ describe("overlays over terminal images", () => {
 			terminal.writes = "";
 			tui.showOverlay(panel, { row: 4, col: 0, width: 8 });
 			await terminal.waitForRender();
-			assert.ok(!terminal.writes.includes(deleteKittyImage(11585)));
+			assert.ok(!terminal.writes.includes(deleteAllKittyPlacements()), "untouched image placements are kept");
+			assert.ok(!terminal.writes.includes("i=11585"), "the untouched image is not redrawn");
 			assert.strictEqual(terminal.getViewport()[4]?.trimEnd(), "PANEL");
 		} finally {
 			tui.stop();
@@ -83,7 +84,7 @@ describe("overlays over terminal images", () => {
 	it("keeps an image beside an overlay that shares its rows", async () => {
 		setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
 		const terminal = new RecordingTerminal(20, 6);
-		const tui = new TuiMainScreen(terminal);
+		const tui = new TuiAltScreen(terminal);
 		try {
 			const image = encodeKitty("AAAA", { columns: 4, rows: 4, imageId: 11588, moveCursor: false });
 			tui.addChild(staticComponent(["top", image, "", "", "", "bottom"]));
@@ -98,11 +99,8 @@ describe("overlays over terminal images", () => {
 				width: 8,
 			});
 			await terminal.waitForRender();
-			// The main screen redraws an image whenever a row it covers changes, so it may delete it first.
-			assert.ok(
-				terminal.writes.lastIndexOf(image) > terminal.writes.lastIndexOf(deleteKittyImage(11588)),
-				"the image beside the sidebar is drawn",
-			);
+			// The fullscreen renderer redraws an image whenever a row it covers changes.
+			assert.ok(terminal.writes.includes(image), "the image beside the sidebar is drawn");
 			const viewport = terminal.getViewport();
 			assert.strictEqual(viewport[2]?.slice(10).trimEnd(), "SIDE", "rows below the image line show the sidebar");
 			// The image line itself still passes through, so the sidebar skips that row.
@@ -140,7 +138,7 @@ describe("overlays over terminal images", () => {
 	it("hides an image of unknown width under any overlay sharing its rows", async () => {
 		setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
 		const terminal = new RecordingTerminal(20, 6);
-		const tui = new TuiMainScreen(terminal);
+		const tui = new TuiAltScreen(terminal);
 		try {
 			// No `c=` and no registered metadata: the width cannot be read.
 			const image = encodeKitty("AAAA", { rows: 2, imageId: 11589, moveCursor: false });
@@ -151,7 +149,9 @@ describe("overlays over terminal images", () => {
 			terminal.writes = "";
 			tui.showOverlay(panel, { row: 2, col: 15, width: 5 });
 			await terminal.waitForRender();
-			assert.ok(terminal.writes.includes(deleteKittyImage(11589)));
+			assert.ok(terminal.writes.includes(deleteAllKittyPlacements()), "visible placements are deleted");
+			assert.ok(!terminal.writes.includes("i=11589"), "the unknown-width image is not placed again");
+			assert.ok(terminal.getViewport()[2]?.includes("PANEL"));
 		} finally {
 			tui.stop();
 			resetCapabilitiesCache();
@@ -171,7 +171,7 @@ describe("overlays over terminal images", () => {
 	it("hides an image inside an overlay when a later overlay covers it", async () => {
 		setCapabilities({ images: "kitty", trueColor: true, hyperlinks: true });
 		const terminal = new RecordingTerminal(20, 6);
-		const tui = new TuiMainScreen(terminal);
+		const tui = new TuiAltScreen(terminal);
 		try {
 			const image = encodeKitty("AAAA", { columns: 4, rows: 3, imageId: 11587, moveCursor: false });
 			tui.addChild(staticComponent(["", "", "", "", "", ""]));
@@ -183,7 +183,11 @@ describe("overlays over terminal images", () => {
 			terminal.writes = "";
 			tui.showOverlay(panel, { row: 2, col: 0, width: 8 });
 			await terminal.waitForRender();
-			assert.ok(terminal.writes.includes(deleteKittyImage(11587)), "the image under the top overlay is deleted");
+			assert.ok(
+				terminal.writes.includes(deleteAllKittyPlacements()),
+				"placements under the top overlay are deleted",
+			);
+			assert.ok(!terminal.writes.includes("i=11587"), "the covered overlay image is not placed again");
 			assert.strictEqual(terminal.getViewport()[2]?.trimEnd(), "PANEL");
 		} finally {
 			tui.stop();
@@ -194,7 +198,7 @@ describe("overlays over terminal images", () => {
 	it("hides an iTerm2 image when an overlay covers rows above its image line", async () => {
 		setCapabilities({ images: "iterm2", trueColor: true, hyperlinks: true });
 		const terminal = new RecordingTerminal(20, 6);
-		const tui = new TuiMainScreen(terminal);
+		const tui = new TuiAltScreen(terminal);
 		try {
 			const image = `\x1b[2A${encodeITerm2("AAAA", { width: 4, height: "auto" })}`;
 			tui.addChild(staticComponent(["top", "", "", image, "", "bottom"]));

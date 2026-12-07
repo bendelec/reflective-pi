@@ -449,15 +449,12 @@ function hideImagesUnderOverlay(lines: string[], overlay: OverlayBounds, viewpor
 	}
 }
 
-export type TuiMode = "regular" | "fullscreen";
-
 export interface TuiStopOptions {
 	/** Leave renderer output in place for another TUI taking over the same terminal. */
 	preserveScreen?: boolean;
 }
 
 export interface TUI extends Component {
-	readonly mode: TuiMode;
 	children: Component[];
 	terminal: Terminal;
 	onDebug?: () => void;
@@ -497,7 +494,6 @@ export function isViewportTUI(tui: TUI): tui is ViewportTUI {
 }
 
 export abstract class TuiBase extends Container implements TUI {
-	abstract readonly mode: TuiMode;
 	public terminal: Terminal;
 	private focusedComponent: Component | null = null;
 	private inputListeners = new Set<TuiInputListener>();

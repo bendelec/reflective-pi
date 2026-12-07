@@ -83,7 +83,7 @@ Use `/share` to create a private GitHub gist through the GitHub CLI and get its 
 
 ## Adjust the terminal
 
-Regular mode uses the terminal's normal scrollback. Fullscreen mode keeps the editor and status area fixed while the transcript scrolls within the terminal window. Choose a mode through `/settings` or `--tui-mode`.
+The interactive UI runs fullscreen: the editor and status area stay fixed while the transcript scrolls within the terminal window. Scroll with the mouse wheel or the configured page/line keys, and search the transcript with the configured search key. On exit, rxpi prints the transcript to the terminal's normal scrollback (`fullscreenExitOutput: "transcript"`) or only a session resume hint (`"resume-hint"`).
 
 Terminal support for mouse input, keyboard shortcuts, and inline images varies. See [Terminal Setup](terminal-setup.md) for platform-specific configuration and [Keybindings](keybindings.md) for every configurable shortcut. Run `/hotkeys` to inspect the shortcuts active in your current session.
 

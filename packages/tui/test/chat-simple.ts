@@ -10,14 +10,14 @@ import { Markdown } from "../src/components/markdown.ts";
 import { Text } from "../src/components/text.ts";
 import { ProcessTerminal } from "../src/terminal.ts";
 import type { TUI } from "../src/tui.ts";
-import { TuiMainScreen } from "../src/tui-main-screen.ts";
+import { TuiAltScreen } from "../src/tui-alt-screen.ts";
 import { defaultEditorTheme, defaultMarkdownTheme } from "./test-themes.ts";
 
 // Create terminal
 const terminal = new ProcessTerminal();
 
 // Create TUI
-const tui: TUI = new TuiMainScreen(terminal);
+const tui: TUI = new TuiAltScreen(terminal);
 
 // Create chat container with some initial messages
 tui.addChild(

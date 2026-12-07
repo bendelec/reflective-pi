@@ -5,7 +5,7 @@ import { Chalk } from "chalk";
 import { Markdown, type MarkdownTheme } from "../src/components/markdown.ts";
 import { resetCapabilitiesCache, setCapabilities } from "../src/terminal-image.ts";
 import type { Component, TUI } from "../src/tui.ts";
-import { TuiMainScreen } from "../src/tui-main-screen.ts";
+import { TuiAltScreen } from "../src/tui-alt-screen.ts";
 import { defaultMarkdownTheme } from "./test-themes.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
@@ -478,7 +478,7 @@ describe("Markdown component", () => {
 				for (const hyperlinks of [true, false]) {
 					setCapabilities({ images: null, trueColor: false, hyperlinks });
 					const terminal = new VirtualTerminal(24, 16);
-					const tui: TUI = new TuiMainScreen(terminal);
+					const tui: TUI = new TuiAltScreen(terminal);
 					tui.addChild(new Markdown(source, 0, 0, defaultMarkdownTheme));
 					tui.start();
 
@@ -534,7 +534,7 @@ describe("Markdown component", () => {
 
 			setCapabilities({ images: null, trueColor: true, hyperlinks: true });
 			const terminal = new VirtualTerminal(28, 10);
-			const tui: TUI = new TuiMainScreen(terminal);
+			const tui: TUI = new TuiAltScreen(terminal);
 			tui.addChild(new Markdown(source, 0, 0, theme));
 			tui.start();
 
@@ -1083,7 +1083,7 @@ Inline \(A_{sf}\)`,
 			});
 
 			const terminal = new VirtualTerminal(80, 6);
-			const tui: TUI = new TuiMainScreen(terminal);
+			const tui: TUI = new TuiAltScreen(terminal);
 			const component = new MarkdownWithInput(markdown);
 			tui.addChild(component);
 			tui.start();
@@ -1536,7 +1536,7 @@ bar`,
 		it("should not leak h1 underline into padding when inline code is the last token", async () => {
 			const markdown = new Markdown("# Important distinction from `open()`", 0, 0, defaultMarkdownTheme);
 			const terminal = new VirtualTerminal(80, 4);
-			const tui: TUI = new TuiMainScreen(terminal);
+			const tui: TUI = new TuiAltScreen(terminal);
 			tui.addChild(markdown);
 			tui.start();
 			await terminal.waitForRender();

@@ -53,7 +53,7 @@ beforeEach(() => {
 	originalWrite = process.stdout.write.bind(process.stdout);
 	process.stdout.write = ((...args: Parameters<typeof process.stdout.write>) => {
 		const [chunk] = args;
-		if (typeof chunk === "string" && chunk.startsWith("\x1b]52;c;")) {
+		if (typeof chunk === "string" && (chunk.startsWith("\x1b]52;c;") || chunk.startsWith("\x1b]52;p;"))) {
 			osc52Writes.push(chunk);
 			return true;
 		}
@@ -126,6 +126,41 @@ describe("copyToClipboard", () => {
 			input: "hello",
 			timeoutMs: 5000,
 		});
+	});
+	test("both target writes CLIPBOARD and PRIMARY on Wayland", async () => {
+		mocks.platform.mockReturnValue("linux");
+		vi.stubEnv("WAYLAND_DISPLAY", "wayland-0");
+		await copyToClipboard("hello", "both");
+		expect(mocks.command.mock.calls.map(([name, args]) => [name, args])).toEqual([
+			["wl-copy", []],
+			["wl-copy", ["--primary"]],
+		]);
+		expect(osc52Writes).toHaveLength(0);
+	});
+	test("primary target falls back to X11 primary writers", async () => {
+		mocks.platform.mockReturnValue("linux");
+		vi.stubEnv("WAYLAND_DISPLAY", "wayland-0");
+		vi.stubEnv("DISPLAY", ":0");
+		mocks.command.mockImplementation(async (name) => (name === "xsel" ? Buffer.alloc(0) : undefined));
+		await copyToClipboard("hello", "primary");
+		expect(mocks.command.mock.calls.map(([name, args]) => [name, args])).toEqual([
+			["wl-copy", ["--primary"]],
+			["xclip", ["-selection", "primary"]],
+			["xsel", ["--primary", "--input"]],
+		]);
+	});
+	test("non-Linux platforms map primary and both targets to the clipboard", async () => {
+		await copyToClipboard("hello", "both");
+		expect(mocks.clipboard.setText).toHaveBeenCalledExactlyOnceWith("hello");
+		expect(mocks.command).not.toHaveBeenCalled();
+		expect(osc52Writes).toHaveLength(0);
+	});
+	test("display-less Linux emits OSC 52 for the primary selection", async () => {
+		mocks.platform.mockReturnValue("linux");
+		await copyToClipboard("hello", "primary");
+		expect(mocks.command).not.toHaveBeenCalled();
+		expect(osc52Writes).toHaveLength(1);
+		expect(osc52Writes[0]).toContain("\x1b]52;p;");
 	});
 	test("waits for the native write before emitting remote OSC 52", async () => {
 		vi.stubEnv("SSH_CONNECTION", "client server");

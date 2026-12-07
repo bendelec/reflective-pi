@@ -1254,7 +1254,7 @@ describe("TuiAltScreen", () => {
 		tui.stop();
 	});
 
-	it("selects visible text with the mouse and copies it with OSC 52 after a generic release", async () => {
+	it("selects visible text with the mouse and copies it to the PRIMARY selection via OSC 52 after a generic release", async () => {
 		const terminal = new RecordingTerminal(20, 4);
 		const tui = new TuiAltScreen(terminal);
 		tui.addChild(new Text("\x1b[1mal\x1b[0mpha\nbeta\ngamma\ndelta", 0, 0));
@@ -1266,13 +1266,14 @@ describe("TuiAltScreen", () => {
 		terminal.sendInput("\x1b[<3;4;2m");
 		await terminal.waitForRender();
 
-		const expectedClipboardSequence = `\x1b]52;c;${Buffer.from("alpha\nbeta").toString("base64")}\x07`;
-		const clipboardWrites = terminal.events.filter(
-			(event) => event.type === "write" && event.data.includes("\x1b]52;c;"),
+		const expectedPrimarySequence = `\x1b]52;p;${Buffer.from("alpha\nbeta").toString("base64")}\x07`;
+		assert.ok(
+			terminal.events.some((event) => event.type === "write" && event.data.includes(expectedPrimarySequence)),
+			"copy-on-select must feed the PRIMARY selection for middle-click paste",
 		);
 		assert.ok(
-			clipboardWrites.some((event) => event.type === "write" && event.data.includes(expectedClipboardSequence)),
-			JSON.stringify(clipboardWrites),
+			terminal.events.every((event) => event.type !== "write" || !event.data.includes("\x1b]52;c;")),
+			"copy-on-select must leave the explicit-copy CLIPBOARD untouched",
 		);
 		assert.ok(terminal.events.some((event) => event.type === "write" && event.data.includes("\x1b[7m")));
 		assert.ok(
@@ -1308,6 +1309,31 @@ describe("TuiAltScreen", () => {
 			"must not emit OSC 52 when a copySelection handler is provided",
 		);
 		assert.ok(terminal.getViewport().some((line) => line.includes("Copied!")));
+
+		tui.stop();
+	});
+
+	it("copy-on-select targets the PRIMARY selection while explicit copy targets the clipboard", async () => {
+		const terminal = new RecordingTerminal(20, 4);
+		const calls: { text: string; target: string }[] = [];
+		const tui = new TuiAltScreen(terminal, undefined, undefined, {
+			copySelection: async (text, target) => {
+				calls.push({ text, target });
+				return true;
+			},
+		});
+		tui.addChild(new Text("alpha\nbeta\ngamma\ndelta", 0, 0));
+		tui.start();
+		await terminal.waitForRender();
+
+		terminal.sendInput("\x1b[<0;1;1M");
+		terminal.sendInput("\x1b[<32;4;2M");
+		terminal.sendInput("\x1b[<0;4;2m");
+		await terminal.waitForRender();
+		assert.deepStrictEqual(calls, [{ text: "alpha\nbeta", target: "primary" }]);
+
+		assert.strictEqual(await tui.copyActiveSelectionToClipboard(), true);
+		assert.deepStrictEqual(calls[1], { text: "alpha\nbeta", target: "clipboard" });
 
 		tui.stop();
 	});
@@ -1501,7 +1527,7 @@ describe("TuiAltScreen", () => {
 		terminal.sendInput("\x1b[<0;10;1M");
 		terminal.sendInput("\x1b[<0;10;1m");
 		await terminal.waitForRender();
-		const alpha = `\x1b]52;c;${Buffer.from("alpha").toString("base64")}\x07`;
+		const alpha = `\x1b]52;p;${Buffer.from("alpha").toString("base64")}\x07`;
 		assert.ok(terminal.events.some((event) => event.type === "write" && event.data.includes(alpha)));
 
 		// A double-click drag includes each word touched, rather than partial words.
@@ -1511,7 +1537,7 @@ describe("TuiAltScreen", () => {
 		terminal.sendInput("\x1b[<32;3;2M");
 		terminal.sendInput("\x1b[<0;3;2m");
 		await terminal.waitForRender();
-		const words = `\x1b]52;c;${Buffer.from("beta\ngamma").toString("base64")}\x07`;
+		const words = `\x1b]52;p;${Buffer.from("beta\ngamma").toString("base64")}\x07`;
 		assert.ok(terminal.events.some((event) => event.type === "write" && event.data.includes(words)));
 
 		terminal.sendInput("\x1b[<0;7;2M");
@@ -1521,7 +1547,7 @@ describe("TuiAltScreen", () => {
 		terminal.sendInput("\x1b[<0;11;2M");
 		terminal.sendInput("\x1b[<0;11;2m");
 		await terminal.waitForRender();
-		const line = `\x1b]52;c;${Buffer.from("gamma delta").toString("base64")}\x07`;
+		const line = `\x1b]52;p;${Buffer.from("gamma delta").toString("base64")}\x07`;
 		assert.ok(terminal.events.some((event) => event.type === "write" && event.data.includes(line)));
 
 		tui.stop();
@@ -1536,7 +1562,7 @@ describe("TuiAltScreen", () => {
 
 		const writeCount = () => terminal.events.filter((event) => event.type === "write").length;
 		const clipboardWriteCount = () =>
-			terminal.events.filter((event) => event.type === "write" && event.data.includes("\x1b]52;c;")).length;
+			terminal.events.filter((event) => event.type === "write" && event.data.includes("\x1b]52;p;")).length;
 
 		const idleWriteCount = writeCount();
 		terminal.sendInput("\x1b[O");
@@ -1596,7 +1622,12 @@ describe("TuiAltScreen", () => {
 		terminal.sendInput("\x1b[<32;4;2M");
 		terminal.sendInput("\x1b[<0;4;2m");
 		await terminal.waitForRender();
-		assert.ok(terminal.events.every((event) => event.type !== "write" || !event.data.includes("\x1b]52;c;")));
+		assert.ok(
+			terminal.events.every(
+				(event) =>
+					event.type !== "write" || (!event.data.includes("\x1b]52;c;") && !event.data.includes("\x1b]52;p;")),
+			),
+		);
 		tui.stop();
 	});
 
@@ -1673,10 +1704,10 @@ describe("TuiAltScreen", () => {
 
 		const selectedLines = Array.from({ length: 8 - selectionTop }, (_, index) => `line ${selectionTop + index + 1}`);
 		selectedLines.push("l");
-		const expectedClipboardSequence = `\x1b]52;c;${Buffer.from(selectedLines.join("\n")).toString("base64")}\x07`;
+		const expectedClipboardSequence = `\x1b]52;p;${Buffer.from(selectedLines.join("\n")).toString("base64")}\x07`;
 		assert.ok(
 			terminal.events.some((event) => event.type === "write" && event.data.includes(expectedClipboardSequence)),
-			JSON.stringify(terminal.events.filter((event) => event.type === "write" && event.data.includes("\x1b]52;c;"))),
+			JSON.stringify(terminal.events.filter((event) => event.type === "write" && event.data.includes("\x1b]52;p;"))),
 		);
 		tui.stop();
 	});
@@ -1688,7 +1719,7 @@ describe("TuiAltScreen", () => {
 		tui.start();
 		await terminal.waitForRender();
 
-		const wideSelection = `\x1b]52;c;${Buffer.from("界🙂").toString("base64")}\x07`;
+		const wideSelection = `\x1b]52;p;${Buffer.from("界🙂").toString("base64")}\x07`;
 		terminal.sendInput("\x1b[<0;3;1M");
 		terminal.sendInput("\x1b[<32;4;1M");
 		terminal.sendInput("\x1b[<0;4;1m");
@@ -1707,7 +1738,7 @@ describe("TuiAltScreen", () => {
 			2,
 		);
 
-		const combiningSelection = `\x1b]52;c;${Buffer.from("éZ").toString("base64")}\x07`;
+		const combiningSelection = `\x1b]52;p;${Buffer.from("éZ").toString("base64")}\x07`;
 		terminal.sendInput("\x1b[<0;6;1M");
 		terminal.sendInput("\x1b[<32;7;1M");
 		terminal.sendInput("\x1b[<0;7;1m");
@@ -1760,7 +1791,7 @@ describe("TuiAltScreen", () => {
 		terminal.sendInput("\x1b[<0;4;2m");
 		await terminal.waitForRender();
 		assert.strictEqual(clicks, 1);
-		assert.ok(terminal.events.some((event) => event.type === "write" && event.data.includes("\x1b]52;c;")));
+		assert.ok(terminal.events.some((event) => event.type === "write" && event.data.includes("\x1b]52;p;")));
 		tui.stop();
 	});
 

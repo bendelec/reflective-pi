@@ -44,13 +44,19 @@ type RenderSessionContextThis = {
 		getShowCacheMissNotices(): boolean;
 	};
 	sessionManager: { getCwd(): string; getEntries(): SessionEntry[] };
-	session: { retryAttempt: number; modelRegistry: { find(provider: string, modelId: string): undefined } };
+	session: {
+		retryAttempt: number;
+		modelRegistry: { find(provider: string, modelId: string): undefined };
+		getToolDefinition(toolName: string): undefined;
+	};
 	toolOutputExpanded: boolean;
 	isInitialized: boolean;
+	markChatItemDirty(): void;
 	updateEditorBorderColor(): void;
 	getRegisteredToolDefinition(toolName: string): undefined;
 	maybeShowAssistantDiagnostics(message: AssistantMessage): void;
 	addMessageToChat(message: AgentMessage, options?: { populateHistory?: boolean }): void;
+	addToolToChat(toolName: string, toolCallId: string, args: unknown): ToolExecutionComponent;
 	renderSessionItems: RenderSessionItems;
 };
 
@@ -75,9 +81,14 @@ function createFakeInteractiveModeThis(): RenderSessionContextThis {
 			getShowCacheMissNotices: () => false,
 		},
 		sessionManager: { getCwd: () => process.cwd(), getEntries: () => [] },
-		session: { retryAttempt: 0, modelRegistry: { find: () => undefined } },
+		session: {
+			retryAttempt: 0,
+			modelRegistry: { find: () => undefined },
+			getToolDefinition: () => undefined,
+		},
 		toolOutputExpanded: false,
 		isInitialized: true,
+		markChatItemDirty: vi.fn(),
 		updateEditorBorderColor: vi.fn(),
 		getRegisteredToolDefinition: (_toolName: string) => undefined,
 		maybeShowAssistantDiagnostics: vi.fn(),
@@ -86,6 +97,9 @@ function createFakeInteractiveModeThis(): RenderSessionContextThis {
 		addMessageToChat(message: AgentMessage) {
 			chatContainer.addChild(new Text(message.role, 0, 0));
 		},
+		addToolToChat: (
+			InteractiveMode.prototype as unknown as { addToolToChat: RenderSessionContextThis["addToolToChat"] }
+		).addToolToChat,
 	};
 }
 

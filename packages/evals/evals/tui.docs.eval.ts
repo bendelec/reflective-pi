@@ -135,7 +135,7 @@ async function inspectContextFooter(session: AgentSession, agentDir: string): Pr
 		throw new Error("The TUI footer oracle does not replace sessions.");
 	});
 	const terminal = new RecordingTerminal();
-	const mode = new InteractiveMode(runtime, { tuiMode: "regular", terminal });
+	const mode = new InteractiveMode(runtime, { terminal });
 	const previousOffline = process.env.PI_OFFLINE;
 	process.env.PI_OFFLINE = "1";
 	try {

@@ -1,13 +1,13 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { CURSOR_MARKER } from "../src/tui.ts";
-import { TuiMainScreen } from "../src/tui-main-screen.ts";
+import { TuiAltScreen } from "../src/tui-alt-screen.ts";
 import { normalizeTerminalOutput } from "../src/utils.ts";
 import { VirtualTerminal } from "./virtual-terminal.ts";
 
 const RESET = "\x1b[0m\x1b]8;;\x07";
 
-class CountingTui extends TuiMainScreen {
+class CountingTui extends TuiAltScreen {
 	preprocessCount = 0;
 
 	exposeApplyLineResets(lines: string[]): string[] {
@@ -24,7 +24,7 @@ class CountingTui extends TuiMainScreen {
 	}
 }
 
-describe("main-screen transcript line preprocessing cache", () => {
+describe("transcript line preprocessing cache", () => {
 	it("reuses pure normalized results across unchanged, changed, and reordered lines", () => {
 		const tui = new CountingTui(new VirtualTerminal());
 		const first = ["plain", "\x1b[31mred\x1b[0m", "first\r\nsecond", `${CURSOR_MARKER}cursor`];
@@ -65,21 +65,24 @@ describe("main-screen transcript line preprocessing cache", () => {
 		const original = ["one", "two"];
 		tui.addChild({ render: () => original, invalidate: () => {} });
 
+		tui.start();
 		tui.renderNow();
-		assert.strictEqual(tui.preprocessCount, 2);
+		// The fullscreen frame pads the screen to the 5-row viewport; the three
+		// empty padding lines share one cached preprocessing result.
+		assert.strictEqual(tui.preprocessCount, 3);
 		terminal.resize(30, 5);
 		tui.renderNow();
-		assert.strictEqual(tui.preprocessCount, 2, "width changes do not change line-derived normalization");
+		assert.strictEqual(tui.preprocessCount, 3, "width changes do not change line-derived normalization");
 
 		tui.invalidate();
 		tui.exposeApplyLineResets([...original]);
-		assert.strictEqual(tui.preprocessCount, 4);
+		assert.strictEqual(tui.preprocessCount, 5);
 		tui.exposeResetRenderState();
 		tui.exposeApplyLineResets([...original]);
-		assert.strictEqual(tui.preprocessCount, 6);
+		assert.strictEqual(tui.preprocessCount, 7);
 		tui.stop({ preserveScreen: true });
 		tui.exposeApplyLineResets([...original]);
-		assert.strictEqual(tui.preprocessCount, 8);
+		assert.strictEqual(tui.preprocessCount, 9);
 	});
 
 	it("reuses every distinct line across 300-message frames and drops lines after removal", () => {

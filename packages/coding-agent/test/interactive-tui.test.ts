@@ -3,7 +3,7 @@ import { Container, getKeybindings, isViewportTUI, ScrollView, setKeybindings, T
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
-import type { FullscreenExitOutput, TuiMode } from "../src/core/settings-manager.ts";
+import type { FullscreenExitOutput } from "../src/core/settings-manager.ts";
 import {
 	BranchSummaryStatusIndicator,
 	CompactionStatusIndicator,
@@ -12,15 +12,11 @@ import {
 	type StatusIndicatorKind,
 	WorkingStatusIndicator,
 } from "../src/modes/interactive/components/status-indicator.ts";
-import {
-	createInteractiveTui,
-	createInteractiveTuiReference,
-	InteractiveMode,
-} from "../src/modes/interactive/interactive-mode.ts";
+import { createInteractiveTui, InteractiveMode } from "../src/modes/interactive/interactive-mode.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 const clipboardMocks = vi.hoisted(() => ({
-	copyToClipboard: vi.fn<(text: string) => Promise<void>>(),
+	copyToClipboard: vi.fn<(text: string, target?: "clipboard" | "primary" | "both") => Promise<void>>(),
 	readClipboardText: vi.fn<() => Promise<string | null>>(),
 }));
 
@@ -48,34 +44,18 @@ class RecordingTerminal extends VirtualTerminal implements Terminal {
 }
 
 describe("createInteractiveTui", () => {
-	it("selects the alternate-screen renderer only when requested", async () => {
-		const mainTerminal = new RecordingTerminal();
-		const mainTui = createInteractiveTui({
-			tuiMode: "regular",
+	it("always creates the alternate-screen renderer", async () => {
+		const terminal = new RecordingTerminal();
+		const tui = createInteractiveTui({
 			showHardwareCursor: false,
 			logDirectory: "/tmp",
-			terminal: mainTerminal,
+			terminal,
 		});
-		expect(mainTui.mode).toBe("regular");
-		expect(isViewportTUI(mainTui)).toBe(false);
-		mainTui.start();
-		await mainTerminal.waitForRender();
-		expect(mainTerminal.writes.some((write) => write.includes("\x1b[?1049h"))).toBe(false);
-		mainTui.stop();
-
-		const altTerminal = new RecordingTerminal();
-		const altTui = createInteractiveTui({
-			tuiMode: "fullscreen",
-			showHardwareCursor: false,
-			logDirectory: "/tmp",
-			terminal: altTerminal,
-		});
-		expect(altTui.mode).toBe("fullscreen");
-		expect(isViewportTUI(altTui)).toBe(true);
-		altTui.start();
-		await altTerminal.waitForRender();
-		expect(altTerminal.writes.some((write) => write.includes("\x1b[?1049h"))).toBe(true);
-		altTui.stop();
+		expect(isViewportTUI(tui)).toBe(true);
+		tui.start();
+		await terminal.waitForRender();
+		expect(terminal.writes.some((write) => write.includes("\x1b[?1049h"))).toBe(true);
+		tui.stop();
 	});
 
 	it("shows the configured jump-to-bottom shortcut while scrolled up", async () => {
@@ -84,7 +64,6 @@ describe("createInteractiveTui", () => {
 		setKeybindings(new KeybindingsManager({ "tui.altScreen.bottom": "ctrl+j" }));
 		const terminal = new RecordingTerminal(50, 4);
 		const ui = createInteractiveTui({
-			tuiMode: "fullscreen",
 			showHardwareCursor: false,
 			logDirectory: "/tmp",
 			terminal,
@@ -107,65 +86,40 @@ describe("createInteractiveTui", () => {
 		}
 	});
 
-	it("replaces the renderer and restores the previous screen for resume-hint exits", async () => {
-		const terminal = new RecordingTerminal(40, 8);
-		const renderer = createInteractiveTui({
-			tuiMode: "regular",
+	it("dumps the transcript on transcript exits and preserves the screen for resume-hint exits", async () => {
+		const { stopInteractiveTui } = InteractiveMode.prototype as unknown as {
+			stopInteractiveTui(this: { renderer: TUI; ui: TUI }, fullscreenExitOutput: FullscreenExitOutput): void;
+		};
+
+		const transcriptTerminal = new RecordingTerminal(40, 8);
+		const transcriptUi = createInteractiveTui({
 			showHardwareCursor: false,
 			logDirectory: "/tmp",
-			terminal,
+			terminal: transcriptTerminal,
 		});
-		let stableUi: TUI;
-		const invalidatedModes: TuiMode[] = [];
-		const component: Component & { focused: boolean } = {
-			focused: false,
-			render: () => ["content"],
-			invalidate: () => invalidatedModes.push(stableUi.mode),
-		};
-		renderer.addChild(component);
-		renderer.setFocus(component);
+		transcriptUi.addChild(new Text("transcript content", 0, 0));
+		transcriptUi.start();
+		await transcriptTerminal.waitForRender();
+		stopInteractiveTui.call({ renderer: transcriptUi, ui: transcriptUi }, "transcript");
+		expect(transcriptTerminal.stopCount).toBe(1);
+		const transcriptExitIndex = transcriptTerminal.writes.findIndex((write) => write.includes("\x1b[?1049l"));
+		expect(transcriptExitIndex).toBeGreaterThanOrEqual(0);
+		expect(transcriptTerminal.writes.slice(transcriptExitIndex).join("")).toContain("transcript content");
 
-		type SwitchContext = {
-			runtimeHost: { session: { settingsManager: { getFullscreenCopyOnSelect: () => boolean } } };
-			renderer: ReturnType<typeof createInteractiveTui>;
-			ui: TUI;
-			fullscreenLayoutRoot: Component;
-			options: { tuiMode?: TuiMode };
-			themeController: { rebindTui: () => void };
-			extensionTerminalInputSubscriptions: Set<never>;
-		};
-		const context = Object.assign(Object.create(InteractiveMode.prototype), {
-			runtimeHost: { session: { settingsManager: { getFullscreenCopyOnSelect: () => true } } },
-			renderer,
-			ui: undefined as unknown as TUI,
-			fullscreenLayoutRoot: component,
-			options: { tuiMode: "regular" as TuiMode },
-			themeController: { rebindTui: () => {} },
-			extensionTerminalInputSubscriptions: new Set<never>(),
-		}) as SwitchContext;
-		stableUi = createInteractiveTuiReference(() => context.renderer);
-		context.ui = stableUi;
-		const { stopInteractiveTui, switchTuiMode } = InteractiveMode.prototype as unknown as {
-			stopInteractiveTui(this: SwitchContext, fullscreenExitOutput: FullscreenExitOutput): void;
-			switchTuiMode(this: SwitchContext, mode: TuiMode, restoreProgress?: boolean): boolean;
-		};
-
-		renderer.start();
-		await terminal.waitForRender();
-		expect(switchTuiMode.call(context, "fullscreen", false)).toBe(true);
-		await terminal.waitForRender();
-
-		expect(stableUi.mode).toBe("fullscreen");
-		expect(context.renderer.children).toEqual([component]);
-		expect(context.renderer.getFocusedComponent()).toBe(component);
-		expect(component.focused).toBe(true);
-		expect(invalidatedModes).toEqual(["fullscreen"]);
-		expect([terminal.startCount, terminal.stopCount]).toEqual([2, 1]);
-
-		stopInteractiveTui.call(context, "resume-hint");
-
-		expect(stableUi.mode).toBe("fullscreen");
-		expect([terminal.startCount, terminal.stopCount]).toEqual([2, 2]);
+		const hintTerminal = new RecordingTerminal(40, 8);
+		const hintUi = createInteractiveTui({
+			showHardwareCursor: false,
+			logDirectory: "/tmp",
+			terminal: hintTerminal,
+		});
+		hintUi.addChild(new Text("transcript content", 0, 0));
+		hintUi.start();
+		await hintTerminal.waitForRender();
+		stopInteractiveTui.call({ renderer: hintUi, ui: hintUi }, "resume-hint");
+		expect(hintTerminal.stopCount).toBe(1);
+		const hintExitIndex = hintTerminal.writes.findIndex((write) => write.includes("\x1b[?1049l"));
+		expect(hintExitIndex).toBeGreaterThanOrEqual(0);
+		expect(hintTerminal.writes.slice(hintExitIndex).join("")).not.toContain("transcript content");
 	});
 });
 
@@ -214,7 +168,6 @@ describe("InteractiveMode copy confirmation", () => {
 	it("copies an active fullscreen selection when copy-on-select is disabled", async () => {
 		const terminal = new RecordingTerminal(40, 4);
 		const ui = createInteractiveTui({
-			tuiMode: "fullscreen",
 			showHardwareCursor: false,
 			logDirectory: "/tmp",
 			terminal,
@@ -244,7 +197,7 @@ describe("InteractiveMode copy confirmation", () => {
 			await terminal.waitForRender();
 
 			expect(clipboardMocks.copyToClipboard).toHaveBeenCalledOnce();
-			expect(clipboardMocks.copyToClipboard).toHaveBeenCalledWith("alpha\nbeta");
+			expect(clipboardMocks.copyToClipboard).toHaveBeenCalledWith("alpha\nbeta", "clipboard");
 			expect(getLastAssistantText).not.toHaveBeenCalled();
 			expect(showStatus).not.toHaveBeenCalled();
 			expect(showError).not.toHaveBeenCalled();
@@ -257,7 +210,6 @@ describe("InteractiveMode copy confirmation", () => {
 	it("copies the last assistant message with an active fullscreen selection when copy-on-select is enabled", async () => {
 		const terminal = new RecordingTerminal(40, 4);
 		const ui = createInteractiveTui({
-			tuiMode: "fullscreen",
 			showHardwareCursor: false,
 			logDirectory: "/tmp",
 			terminal,
@@ -299,7 +251,6 @@ describe("InteractiveMode copy confirmation", () => {
 	it("flashes Copied! for the copy shortcut in fullscreen mode", async () => {
 		const terminal = new RecordingTerminal(40, 4);
 		const ui = createInteractiveTui({
-			tuiMode: "fullscreen",
 			showHardwareCursor: false,
 			logDirectory: "/tmp",
 			terminal,
@@ -327,28 +278,6 @@ describe("InteractiveMode copy confirmation", () => {
 			ui.stop();
 		}
 	});
-
-	it("keeps the status-line confirmation for the copy shortcut in regular mode", async () => {
-		const ui = createInteractiveTui({
-			tuiMode: "regular",
-			showHardwareCursor: false,
-			logDirectory: "/tmp",
-			terminal: new RecordingTerminal(),
-		});
-		const showStatus = vi.fn();
-		const showError = vi.fn();
-		const context: CopyCommandContext = {
-			session: { getLastAssistantText: () => "assistant response" },
-			ui,
-			showStatus,
-			showError,
-		};
-
-		await copyCommandPrototype.handleCopyCommand.call(context, { flashConfirmation: true, preferSelection: true });
-
-		expect(showStatus).toHaveBeenCalledWith("Copied last agent message to clipboard");
-		expect(showError).not.toHaveBeenCalled();
-	});
 });
 
 type StatusEditor = {
@@ -362,9 +291,6 @@ type ClearStatusContext = {
 	statusContainer: Container;
 	defaultEditor: StatusEditor;
 	editor: Partial<StatusEditor>;
-	options: { tuiMode?: TuiMode };
-	ui: { getClearOnShrink: () => boolean };
-	idleStatus: Component;
 	setEditorWorkingStatusIndicator(indicator: StatusIndicator | undefined): boolean;
 };
 
@@ -387,9 +313,6 @@ describe("clear-on-shrink status spacing", () => {
 			statusContainer: new Container(),
 			defaultEditor: { embedWorkingStatus: true, setWorkingStatusIndicator: vi.fn() },
 			editor,
-			options: { tuiMode: "regular" },
-			ui: { getClearOnShrink: () => true },
-			idleStatus: new Text("", 0, 0),
 			setEditorWorkingStatusIndicator: interactiveModePrototype.setEditorWorkingStatusIndicator,
 		};
 		const indicators = [
@@ -428,9 +351,6 @@ describe("clear-on-shrink status spacing", () => {
 				statusContainer: new Container(),
 				defaultEditor: editor,
 				editor,
-				options: { tuiMode: "regular" },
-				ui: { getClearOnShrink: () => true },
-				idleStatus: new Text("", 0, 0),
 				setEditorWorkingStatusIndicator: interactiveModePrototype.setEditorWorkingStatusIndicator,
 			};
 
@@ -442,30 +362,22 @@ describe("clear-on-shrink status spacing", () => {
 		},
 	);
 
-	it("uses the standalone row for a custom editor that has not opted in", () => {
-		for (const [tuiMode, expectedChildren] of [
-			["regular", 1],
-			["fullscreen", 0],
-		] as const) {
-			const defaultEditor: StatusEditor = { embedWorkingStatus: true, setWorkingStatusIndicator: vi.fn() };
-			const customEditor = { embedWorkingStatus: false, setWorkingStatusIndicator: vi.fn() };
-			const context: ClearStatusContext = {
-				activeStatusIndicator: { kind: "working", dispose: vi.fn() },
-				activeWorkingIndicatorEmbedded: false,
-				statusContainer: new Container(),
-				defaultEditor,
-				editor: customEditor,
-				options: { tuiMode },
-				ui: { getClearOnShrink: () => true },
-				idleStatus: new Text("", 0, 0),
-				setEditorWorkingStatusIndicator: interactiveModePrototype.setEditorWorkingStatusIndicator,
-			};
+	it("clears the standalone row for a custom editor that has not opted in", () => {
+		const defaultEditor: StatusEditor = { embedWorkingStatus: true, setWorkingStatusIndicator: vi.fn() };
+		const customEditor = { embedWorkingStatus: false, setWorkingStatusIndicator: vi.fn() };
+		const context: ClearStatusContext = {
+			activeStatusIndicator: { kind: "working", dispose: vi.fn() },
+			activeWorkingIndicatorEmbedded: false,
+			statusContainer: new Container(),
+			defaultEditor,
+			editor: customEditor,
+			setEditorWorkingStatusIndicator: interactiveModePrototype.setEditorWorkingStatusIndicator,
+		};
 
-			interactiveModePrototype.clearStatusIndicator.call(context);
+		interactiveModePrototype.clearStatusIndicator.call(context);
 
-			expect(defaultEditor.setWorkingStatusIndicator).toHaveBeenCalledWith(undefined);
-			expect(customEditor.setWorkingStatusIndicator).not.toHaveBeenCalled();
-			expect(context.statusContainer.children).toHaveLength(expectedChildren);
-		}
+		expect(defaultEditor.setWorkingStatusIndicator).toHaveBeenCalledWith(undefined);
+		expect(customEditor.setWorkingStatusIndicator).not.toHaveBeenCalled();
+		expect(context.statusContainer.children).toHaveLength(0);
 	});
 });

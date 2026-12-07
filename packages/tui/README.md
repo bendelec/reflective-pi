@@ -4,7 +4,7 @@ Minimal terminal UI framework with differential rendering and synchronized outpu
 
 ## Features
 
-- **Interchangeable Renderers**: Shared `TUI` interface with main-screen and alternate-screen implementations
+- **Alternate-screen Renderer**: `TUI` interface implemented by `TuiAltScreen` with an application-owned viewport
 - **Differential Rendering**: Updates only changed lines or viewport rows
 - **Application-owned Scrolling**: Alternate-screen viewport supports mouse, trackpad, and keyboard navigation
 - **Synchronized Output**: Uses CSI 2026 for atomic screen updates (no flicker)
@@ -18,13 +18,13 @@ Minimal terminal UI framework with differential rendering and synchronized outpu
 ## Quick Start
 
 ```typescript
-import { type TUI, Text, Editor, ProcessTerminal, TuiMainScreen, matchesKey } from "@earendil-works/pi-tui";
+import { type TUI, Text, Editor, ProcessTerminal, TuiAltScreen, matchesKey } from "@earendil-works/pi-tui";
 
 // Create terminal
 const terminal = new ProcessTerminal();
 
-// Create the default main-screen renderer through the shared TUI interface
-const tui: TUI = new TuiMainScreen(terminal);
+// Create the alternate-screen renderer through the shared TUI interface
+const tui: TUI = new TuiAltScreen(terminal);
 
 // Add components
 tui.addChild(new Text("Welcome to my app!"));
@@ -56,17 +56,14 @@ tui.start();
 
 ### TUI interface and renderers
 
-`TUI` is the shared interface for component management, focus, overlays, input, lifecycle, terminal queries, and rendering. Choose a concrete renderer only when constructing the application:
+`TUI` is the interface for component management, focus, overlays, input, lifecycle, terminal queries, and rendering. `TuiAltScreen` is the concrete renderer:
 
-- `TuiMainScreen` renders into the main terminal buffer and preserves terminal scrollback.
-- `TuiAltScreen` renders a fixed-height viewport in the alternate terminal buffer with application-owned scrolling. When stopped, it restores the main buffer and prints the complete final document.
+- `TuiAltScreen` renders a fixed-height viewport in the alternate terminal buffer with application-owned scrolling. When stopped, it restores the main buffer and prints the complete final document (or preserves the alternate screen for a successor renderer with `stop({ preserveScreen: true })`).
 
 ```typescript
-import { type TUI, TuiAltScreen, TuiMainScreen } from "@earendil-works/pi-tui";
+import { type TUI, TuiAltScreen } from "@earendil-works/pi-tui";
 
-const tui: TUI = new TuiMainScreen(terminal);
-// To use an application-owned viewport in the alternate terminal buffer instead:
-// const tui: TUI = new TuiAltScreen(terminal);
+const tui: TUI = new TuiAltScreen(terminal);
 
 tui.addChild(component);
 tui.removeChild(component);
@@ -80,7 +77,7 @@ tui.onDebug = () => console.log("Debug triggered");
 
 ### Alternate-screen viewport layouts
 
-`TuiAltScreen` can render an explicit terminal-height layout. `VStack` and `HStack` allocate constrained regions, while `ScrollView` owns scrolling for one region. These semantics are intentionally unavailable on `TuiMainScreen`, where the terminal owns scrollback.
+`TuiAltScreen` can render an explicit terminal-height layout. `VStack` and `HStack` allocate constrained regions, while `ScrollView` owns scrolling for one region.
 
 ```typescript
 import {
@@ -228,7 +225,7 @@ The TUI appends a full SGR reset and OSC 8 reset at the end of each rendered lin
 
 ### Mouse Input
 
-`TuiAltScreen` normalizes SGR mouse input and hit-tests components and overlays. Events contain component-local `x`/`y`, absolute `screenX`/`screenY`, bounds, button, modifiers, click count, and wheel delta. `TuiMainScreen` does not capture mouse input because the terminal owns its scrollback.
+`TuiAltScreen` normalizes SGR mouse input and hit-tests components and overlays. Events contain component-local `x`/`y`, absolute `screenX`/`screenY`, bounds, button, modifiers, click count, and wheel delta.
 
 ```typescript
 import type { TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
@@ -645,7 +642,7 @@ Supported formats: PNG, JPEG, GIF, WebP. Dimensions are parsed from the image he
 
 #### Alternate-screen image compatibility
 
-`TuiAltScreen` supports inline images and partial viewport cropping in terminals that implement the Kitty graphics protocol, including Kitty and Ghostty. iTerm2's inline-image protocol does not provide operations to delete an existing placement or crop its source while scrolling. To prevent stale images from remaining over repainted content, `TuiAltScreen` renders image components as text placeholders in iTerm2. `TuiMainScreen` continues to render iTerm2 inline images normally.
+`TuiAltScreen` supports inline images and partial viewport cropping in terminals that implement the Kitty graphics protocol, including Kitty and Ghostty. iTerm2's inline-image protocol does not provide operations to delete an existing placement or crop its source while scrolling. To prevent stale images from remaining over repainted content, `TuiAltScreen` renders image components as text placeholders in iTerm2.
 
 ## Autocomplete
 
@@ -702,15 +699,9 @@ if (matchesKey(data, Key.enter)) {
 
 ## Rendering modes
 
-`TuiMainScreen` uses three rendering strategies:
-
-1. **First Render**: Output all lines without clearing scrollback
-2. **Width Changed or Change Above Viewport**: Clear screen and fully re-render
-3. **Normal Update**: Move the cursor to the first changed line, clear to the end, and render changed lines
-
 `TuiAltScreen` owns a terminal-height viewport. Without an explicit layout root it preserves the legacy single-document scrolling behavior. With `setLayoutRoot()`, `VStack`, `HStack`, and nested `ScrollView` components can reserve fixed regions and independently scroll constrained regions. It updates changed viewport rows in place, follows streaming output while at the bottom, and preserves a manually selected scroll position while content grows. Mouse-wheel and configurable keyboard navigation scroll without modifying terminal scrollback, including jumps between OSC 133 semantic prompt markers. Scrollbars support hover expansion, thumb dragging, and track-click jumping. Clicking an OSC 8 hyperlink opens it with the configured URL handler. Dragging with the primary mouse button selects text and, unless `TuiAltScreenOptions.copyOnSelect` is `false`, copies it to the clipboard with OSC 52; holding the drag at a scroll view's top or bottom edge auto-scrolls and extends the selection into off-screen content. Kitty images support vertical viewport cropping; iTerm2 inline images fall back to text because the iTerm2 protocol cannot delete or crop placements during viewport repainting.
 
-Both renderers wrap updates in **synchronized output** (`\x1b[?2026h` ... `\x1b[?2026l`) for atomic, flicker-free rendering.
+Updates are wrapped in **synchronized output** (`\x1b[?2026h` ... `\x1b[?2026l`) for atomic, flicker-free rendering. The exit dump streams the final document through a bounded writer so very long transcripts never form a single oversized string.
 
 ## Terminal Interface
 

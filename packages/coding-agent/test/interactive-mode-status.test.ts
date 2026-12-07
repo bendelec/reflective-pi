@@ -1,11 +1,10 @@
 import { homedir } from "node:os";
 import * as path from "node:path";
-import { type AutocompleteProvider, CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
+import { type AutocompleteProvider, CombinedAutocompleteProvider, TuiAltScreen } from "@earendil-works/pi-tui";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import { Editor } from "../../tui/src/components/editor.ts";
 import { WindowedList } from "../../tui/src/components/windowed-document.ts";
 import { type Component, Container, type Focusable, type TUI } from "../../tui/src/tui.ts";
-import { TuiMainScreen } from "../../tui/src/tui-main-screen.ts";
 import { defaultEditorTheme } from "../../tui/test/test-themes.ts";
 import { VirtualTerminal } from "../../tui/test/virtual-terminal.ts";
 import type { AutocompleteProviderFactory } from "../src/core/extensions/types.ts";
@@ -238,7 +237,7 @@ describe("InteractiveMode.showExtensionCustom", () => {
 
 	test("overlay custom UI reclaims input after non-overlay custom UI closes", async () => {
 		const terminal = new VirtualTerminal(80, 24);
-		const ui: TUI = new TuiMainScreen(terminal);
+		const ui: TUI = new TuiAltScreen(terminal);
 		const editorContainer = new Container();
 		const editor = new TestFocusableComponent("EDITOR");
 		const palette = new TestFocusableComponent("PALETTE");
@@ -471,7 +470,7 @@ describe("InteractiveMode.createBaseAutocompleteProvider", () => {
 			`test/${tier}-model`,
 		);
 
-		const editor = new Editor(new TuiMainScreen(new VirtualTerminal()), defaultEditorTheme);
+		const editor = new Editor(new TuiAltScreen(new VirtualTerminal()), defaultEditorTheme);
 		editor.setAutocompleteProvider(provider);
 		const submit = vi.fn();
 		editor.onSubmit = submit;

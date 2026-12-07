@@ -3,7 +3,7 @@ import { fauxAssistantMessage } from "../packages/ai/src/providers/faux.ts";
 import { AssistantMessageComponent } from "../packages/coding-agent/src/modes/interactive/components/assistant-message.ts";
 import { initTheme } from "../packages/coding-agent/src/modes/interactive/theme/theme.ts";
 import { Markdown } from "../packages/tui/src/components/markdown.ts";
-import { TuiMainScreen } from "../packages/tui/src/tui-main-screen.ts";
+import { TuiAltScreen } from "../packages/tui/src/tui-alt-screen.ts";
 
 // Run with Bun from the repository root. No terminal, provider, network or session file is used.
 class DiscardTerminal {
@@ -31,7 +31,7 @@ const distinctHistory = process.argv.includes("--distinct");
 const paragraph = "A representative paragraph with **bold text**, `inline code`, and a [link](https://example.com). Some useful explanation of implementation details and correctness.\n\n";
 const historyText = `## Previous result\n\n${paragraph.repeat(6)}\`\`\`ts\nconst ready = true;\n\`\`\`\n`;
 const terminal = new DiscardTerminal();
-const tui = new TuiMainScreen(terminal, false);
+const tui = new TuiAltScreen(terminal, false);
 const historyCount = 300;
 const textLength = 20000;
 for (let i = 0; i < historyCount; i++) {

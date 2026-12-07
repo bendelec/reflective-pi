@@ -6,8 +6,8 @@ import {
 	parseTerminalColorSchemeReport,
 	type Terminal,
 	type TUI,
-	TuiMainScreen,
 } from "../src/index.ts";
+import { TuiAltScreen } from "../src/tui-alt-screen.ts";
 
 class TestTerminal implements Terminal {
 	private inputHandler?: (data: string) => void;
@@ -126,7 +126,7 @@ describe("parseTerminalColorSchemeReport", () => {
 describe("TUI.queryTerminalBackgroundColor", () => {
 	it("writes OSC 11 query and resolves with the parsed RGB reply", async () => {
 		const terminal = new TestTerminal();
-		const tui: TUI = new TuiMainScreen(terminal);
+		const tui: TUI = new TuiAltScreen(terminal);
 		tui.start();
 		try {
 			const query = tui.queryTerminalBackgroundColor({ timeoutMs: 1000 });
@@ -142,7 +142,7 @@ describe("TUI.queryTerminalBackgroundColor", () => {
 
 	it("consumes OSC 11 replies before input listeners and focused component dispatch", async () => {
 		const terminal = new TestTerminal();
-		const tui: TUI = new TuiMainScreen(terminal);
+		const tui: TUI = new TuiAltScreen(terminal);
 		const component = new InputRecorder();
 		const listenerInputs: string[] = [];
 		tui.addChild(component);
@@ -167,7 +167,7 @@ describe("TUI.queryTerminalBackgroundColor", () => {
 
 	it("consumes unparseable strict OSC 11 replies and resolves undefined", async () => {
 		const terminal = new TestTerminal();
-		const tui: TUI = new TuiMainScreen(terminal);
+		const tui: TUI = new TuiAltScreen(terminal);
 		const component = new InputRecorder();
 		const listenerInputs: string[] = [];
 		tui.addChild(component);
@@ -192,7 +192,7 @@ describe("TUI.queryTerminalBackgroundColor", () => {
 
 	it("dispatches non-matching input normally while waiting for an OSC 11 reply", async () => {
 		const terminal = new TestTerminal();
-		const tui: TUI = new TuiMainScreen(terminal);
+		const tui: TUI = new TuiAltScreen(terminal);
 		const component = new InputRecorder();
 		const listenerInputs: string[] = [];
 		tui.addChild(component);
@@ -225,7 +225,7 @@ describe("TUI.queryTerminalBackgroundColor", () => {
 
 	it("keeps consuming a late OSC 11 reply after timeout", async () => {
 		const terminal = new TestTerminal();
-		const tui: TUI = new TuiMainScreen(terminal);
+		const tui: TUI = new TuiAltScreen(terminal);
 		const component = new InputRecorder();
 		const listenerInputs: string[] = [];
 		tui.addChild(component);

@@ -12,12 +12,12 @@ function isRemoteSession(env: NodeJS.ProcessEnv): boolean {
 	return Boolean(env.SSH_CONNECTION || env.SSH_CLIENT || env.MOSH_CONNECTION);
 }
 
-function emitOsc52(text: string): boolean {
+function emitOsc52(text: string, selection: ClipboardSelection): boolean {
 	const encoded = Buffer.from(text).toString("base64");
 	if (encoded.length > MAX_OSC52_ENCODED_LENGTH) {
 		return false;
 	}
-	process.stdout.write(`\x1b]52;c;${encoded}\x07`);
+	process.stdout.write(`\x1b]52;${selection === "primary" ? "p" : "c"};${encoded}\x07`);
 	return true;
 }
 
@@ -71,13 +71,20 @@ export async function readClipboardText(): Promise<string | null> {
 	}
 }
 
-export async function copyToClipboard(text: string): Promise<void> {
+/** Linux has two selections: PRIMARY (mark to set, middle-click to paste) and CLIPBOARD (explicit copy/paste). */
+export type ClipboardTarget = "clipboard" | "primary" | "both";
+type ClipboardSelection = "clipboard" | "primary";
+
+async function copyToSelection(
+	text: string,
+	selection: ClipboardSelection,
+): Promise<"copied" | "oversized" | "failed"> {
 	const p = platform();
 	const env = process.env;
 	let copied = false;
 	// Direct writes precede OSC 52 so the terminal cannot race the native writer.
 	// Linux tools retain clipboard selection ownership after this call returns.
-	if (p !== "linux") {
+	if (p !== "linux" && selection === "clipboard") {
 		try {
 			const clipboard = getNativeClipboard();
 			if (clipboard?.setText) {
@@ -93,10 +100,13 @@ export async function copyToClipboard(text: string): Promise<void> {
 		if (p === "darwin") commands.push(["pbcopy", []]);
 		else if (p === "win32") commands.push(["clip", []]);
 		else {
-			if (env.TERMUX_VERSION) commands.push(["termux-clipboard-set", []]);
-			if (env.WAYLAND_DISPLAY) commands.push(["wl-copy", []]);
+			if (env.TERMUX_VERSION && selection === "clipboard") commands.push(["termux-clipboard-set", []]);
+			if (env.WAYLAND_DISPLAY) commands.push(["wl-copy", selection === "primary" ? ["--primary"] : []]);
 			if (env.DISPLAY) {
-				commands.push(["xclip", ["-selection", "clipboard"]], ["xsel", ["--clipboard", "--input"]]);
+				commands.push(
+					["xclip", ["-selection", selection]],
+					["xsel", selection === "primary" ? ["--primary", "--input"] : ["--clipboard", "--input"]],
+				);
 			}
 		}
 		for (const [command, args] of commands) {
@@ -107,9 +117,9 @@ export async function copyToClipboard(text: string): Promise<void> {
 		}
 	}
 	let osc52Emitted = false;
-	if (!copied && p === "linux" && isWSL(env)) {
+	if (!copied && p === "linux" && selection === "clipboard" && isWSL(env)) {
 		// Windows Terminal supports OSC 52; prefer it over the slower PowerShell round trip.
-		if (env.WT_SESSION) osc52Emitted = emitOsc52(text);
+		if (env.WT_SESSION) osc52Emitted = emitOsc52(text, selection);
 		copied = osc52Emitted || (await copyViaWindowsClipboard(text));
 	}
 	// OSC 52 cannot be verified, so a desktop session with a display reports the failure
@@ -118,8 +128,28 @@ export async function copyToClipboard(text: string): Promise<void> {
 	const headless = p === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY && !env.TERMUX_VERSION;
 	let oversized = false;
 	if (!osc52Emitted && (isRemoteSession(env) || (!copied && headless))) {
-		if (emitOsc52(text)) copied = true;
+		if (emitOsc52(text, selection)) copied = true;
 		else oversized = true;
+	}
+	return copied ? "copied" : oversized ? "oversized" : "failed";
+}
+
+export async function copyToClipboard(text: string, target: ClipboardTarget = "clipboard"): Promise<void> {
+	const p = platform();
+	const env = process.env;
+	// PRIMARY only exists on Linux display servers; elsewhere it maps to the clipboard.
+	const selections: ClipboardSelection[] =
+		p === "linux" && target === "both"
+			? ["clipboard", "primary"]
+			: p === "linux" && target === "primary"
+				? ["primary"]
+				: ["clipboard"];
+	let copied = false;
+	let oversized = false;
+	for (const selection of selections) {
+		const result = await copyToSelection(text, selection);
+		if (result === "copied") copied = true;
+		if (result === "oversized") oversized = true;
 	}
 	if (copied) return;
 	if (oversized) throw new Error("Clipboard unavailable: text exceeds the OSC 52 size limit");
