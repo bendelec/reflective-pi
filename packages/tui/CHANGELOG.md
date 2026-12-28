@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.91.0] - 2026-12-08
+
 ### Added
 
 - `SelectField` supports a `filterable` option: a filter input above the open dropdown narrows options by typing; the filter resets on reopen.

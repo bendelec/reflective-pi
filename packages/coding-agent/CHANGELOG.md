@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.91.0] - 2026-12-08
+
 ### Added
 
 - `/model-profile` without an argument opens a profile editor dialog: list profiles (active marked), create, edit, rename, delete (with confirmation), and activate. Tier fields are filterable model dropdowns; renaming the active profile keeps it active under the new name. Profiles persist to user settings.
