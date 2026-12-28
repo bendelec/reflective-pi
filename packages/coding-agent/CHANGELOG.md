@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-28
+
 ### Added
 
 - Per-profile settings overrides: the profile editor gains a "Settings overrides…" dialog listing the /settings inventory with an "(inherit)" value per item. Overrides are stored in the profile (`settings` key), apply while the profile is active (including on resume), and fall back to global/project settings for absent keys. Cache warming and default project trust stay global-only. Editing or deleting the active profile re-applies its overlay immediately.

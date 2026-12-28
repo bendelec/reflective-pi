@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-28
+
 ### Added
 
 - `SelectItem.actions`: optional per-row action buttons rendered at the right end of a `SelectList` row, triggered by mouse click or the new `tui.select.action` keybinding (default: right arrow) via `onAction`.
