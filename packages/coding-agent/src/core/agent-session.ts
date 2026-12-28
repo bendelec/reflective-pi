@@ -114,7 +114,7 @@ import {
 	convertToLlm,
 	createContextStatusMessage,
 } from "./messages.ts";
-import { type ModelTier, resolveProfileTier } from "./model-profiles.ts";
+import { MODEL_TIERS, type ModelTier, resolveProfileTier } from "./model-profiles.ts";
 import { ModelRegistry } from "./model-registry.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
 import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
@@ -140,6 +140,7 @@ import {
 import type { CacheWarmingMode, SettingsManager } from "./settings-manager.ts";
 import type { SlashCommandInfo } from "./slash-commands.ts";
 import { createSyntheticSourceInfo, type SourceInfo } from "./source-info.ts";
+import { createSubagentToolDefinitions, SUBAGENT_DEPTH_ENV, SUBAGENT_MAX_DEPTH, SubagentService } from "./subagents.ts";
 import {
 	buildSystemPrompt,
 	buildSystemPromptSections,
@@ -221,7 +222,8 @@ export type AgentSessionEvent =
 			reason: "manual" | "threshold" | "overflow";
 	  }
 	| { type: "summarization_retry_finished" }
-	| { type: "bash_execution_update"; id?: string; delta: string };
+	| { type: "bash_execution_update"; id?: string; delta: string }
+	| { type: "subagents_changed" };
 
 /** Listener function for agent session events */
 export type AgentSessionEventListener = (event: AgentSessionEvent) => void;
@@ -404,6 +406,7 @@ export class AgentSession {
 
 	// Extension system
 	private _extensionRunner!: ExtensionRunner;
+	private _subagentService?: SubagentService;
 	private _turnIndex = 0;
 	private readonly _entryIdsByMessage = new WeakMap<object, string>();
 	private readonly _boundaryDispatchedMessages = new WeakSet<object>();
@@ -710,38 +713,61 @@ export class AgentSession {
 	): Promise<boolean> {
 		this._lastActivityOutcome =
 			message.stopReason === "aborted" ? "aborted" : message.stopReason === "error" ? "error" : "completed";
-		const messageEntryId = this._findPersistedMessageEntryId(message);
-		if (!this._extensionRunner.hasHandlers("turn_end")) return false;
-		if (!messageEntryId) {
-			this._extensionRunner.emitError({
-				extensionPath: "<boundary>",
-				event: "turn_end",
-				error: "turn_end could not resolve the persisted assistant entry ID",
+		let extensionContinue = false;
+		if (this._extensionRunner.hasHandlers("turn_end")) {
+			const messageEntryId = this._findPersistedMessageEntryId(message);
+			if (!messageEntryId) {
+				this._extensionRunner.emitError({
+					extensionPath: "<boundary>",
+					event: "turn_end",
+					error: "turn_end could not resolve the persisted assistant entry ID",
+				});
+				return false;
+			}
+			const toolResultEntryIds = toolResults.flatMap((result) => {
+				const entryId = this._findPersistedMessageEntryId(result);
+				return entryId ? [entryId] : [];
 			});
-			return false;
+			const boundary = await this._extensionRunner.emitBoundary(
+				{
+					type: "turn_end",
+					turnIndex: this._turnIndex,
+					message,
+					toolResults,
+					messageEntryId,
+					toolResultEntryIds,
+					outcome: this._lastActivityOutcome,
+				},
+				(entries) => this._buildBoundaryContext(entries, "turn_end"),
+			);
+			this._commitBoundaryDrafts(boundary.entries);
+			if (boundary.continue && !this._buildBoundaryContext([], "turn_end").canContinue) {
+				this._reportInvalidBoundaryContinuation("turn_end");
+				return false;
+			}
+			extensionContinue = boundary.continue;
 		}
-		const toolResultEntryIds = toolResults.flatMap((result) => {
-			const entryId = this._findPersistedMessageEntryId(result);
-			return entryId ? [entryId] : [];
-		});
-		const boundary = await this._extensionRunner.emitBoundary(
-			{
-				type: "turn_end",
-				turnIndex: this._turnIndex,
-				message,
-				toolResults,
-				messageEntryId,
-				toolResultEntryIds,
-				outcome: this._lastActivityOutcome,
-			},
-			(entries) => this._buildBoundaryContext(entries, "turn_end"),
-		);
-		this._commitBoundaryDrafts(boundary.entries);
-		if (boundary.continue && !this._buildBoundaryContext([], "turn_end").canContinue) {
-			this._reportInvalidBoundaryContinuation("turn_end");
-			return false;
+		// Core subagent status injection at turn boundaries (former extension
+		// turn_end hook): only while the agent will continue, keeping terminal
+		// assistants last for print mode.
+		if (
+			this._subagentService &&
+			this._lastActivityOutcome === "completed" &&
+			this._buildBoundaryContext([], "turn_end").canContinue
+		) {
+			const status = this._subagentService.statusMessage();
+			if (status) {
+				this._appendCustomMessage({
+					role: "custom",
+					customType: status.customType,
+					content: status.content,
+					display: status.display,
+					details: status.details,
+					timestamp: Date.now(),
+				});
+			}
 		}
-		return boundary.continue;
+		return extensionContinue;
 	}
 
 	private _installAgentBoundaryHooks(): void {
@@ -1400,6 +1426,8 @@ export class AgentSession {
 		);
 		this._disconnectFromAgent();
 		this._eventListeners = [];
+		this._subagentService?.dispose();
+		this._subagentService = undefined;
 		if (this._cacheWarmer) {
 			this._cacheWarmer.onWarmed = undefined;
 			this._cacheWarmer.cancel();
@@ -1557,6 +1585,11 @@ export class AgentSession {
 	}
 
 	/** File-based prompt templates */
+	/** Core subagent service (undefined in children at max delegation depth). */
+	get subagents(): SubagentService | undefined {
+		return this._subagentService;
+	}
+
 	get promptTemplates(): ReadonlyArray<PromptTemplate> {
 		return this._resourceLoader.getPrompts().prompts;
 	}
@@ -1956,6 +1989,19 @@ export class AgentSession {
 					content: msg.content ?? [],
 					display: msg.display,
 					details: msg.details,
+					timestamp: Date.now(),
+				});
+			}
+			// Core subagent occupancy status, injected like the former extension's
+			// before_agent_start hook so the model always sees the full picture.
+			const subagentStatus = this._subagentService?.statusMessage();
+			if (subagentStatus) {
+				messages.push({
+					role: "custom",
+					customType: subagentStatus.customType,
+					content: subagentStatus.content,
+					display: subagentStatus.display,
+					details: subagentStatus.details,
 					timestamp: Date.now(),
 				});
 			}
@@ -3980,6 +4026,45 @@ export class AgentSession {
 		this._baseToolDefinitions.set("prune_context", this._createPruneToolDefinition());
 		this._baseToolDefinitions.set("summarize_context", this._createSummarizeToolDefinition());
 
+		// Subagents: async-only delegation service. Children at max depth get no
+		// service (no tools, no status injection), matching the former extension.
+		this._subagentService?.dispose();
+		this._subagentService = undefined;
+		const subagentDepth = Number.parseInt(process.env[SUBAGENT_DEPTH_ENV] ?? "0", 10) || 0;
+		const subagentToolNames: string[] = [];
+		if (subagentDepth < SUBAGENT_MAX_DEPTH) {
+			const service = new SubagentService(
+				{
+					cwd: this._cwd,
+					getSettings: () => this.settingsManager.getSubagentSettings(),
+					getTemplates: () => this.promptTemplates,
+					getParentModel: () => (this.model ? `${this.model.provider}/${this.model.id}` : undefined),
+					getThinkingLevel: () => this.agent.state.thinkingLevel,
+					resolveTier: (tier) => this.resolveModelTier(tier),
+					tierForModel: (modelRef) => {
+						const profileName = this.activeModelProfile;
+						const profile = profileName ? this.settingsManager.getModelProfiles()[profileName] : undefined;
+						if (profile) {
+							for (const tier of MODEL_TIERS) {
+								if (profile[tier] === modelRef) return tier;
+							}
+						}
+						return "mid";
+					},
+					findModel: (provider, id) => this._modelRuntime.getModel(provider, id),
+					getProviderExtensionPath: (provider) => this._extensionRunner.getProviderExtensionPath(provider),
+					sendCustomMessage: (message, options) => this.sendCustomMessage(message, options),
+					onJobsChanged: () => this._emit({ type: "subagents_changed" }),
+				},
+				subagentDepth,
+			);
+			this._subagentService = service;
+			for (const definition of createSubagentToolDefinitions(service)) {
+				this._baseToolDefinitions.set(definition.name, definition);
+				subagentToolNames.push(definition.name);
+			}
+		}
+
 		const extensionsResult = this._resourceLoader.getExtensions();
 		if (options.flagValues) {
 			for (const [name, value] of options.flagValues) {
@@ -4005,7 +4090,13 @@ export class AgentSession {
 			: ["read", "bash", "edit", "write"];
 		const baseActiveToolNames = options.activeToolNames ?? defaultActiveToolNames;
 		this._refreshToolRegistry({
-			activeToolNames: [...baseActiveToolNames, "list_context", "prune_context", "summarize_context"],
+			activeToolNames: [
+				...baseActiveToolNames,
+				"list_context",
+				"prune_context",
+				"summarize_context",
+				...subagentToolNames,
+			],
 			includeAllExtensionTools: options.includeAllExtensionTools,
 		});
 	}

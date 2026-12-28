@@ -89,6 +89,8 @@ describe("regression #3592: no-builtin-tools keeps extension tools enabled", () 
 			"powershell",
 			"prune_context",
 			"read",
+			"run_async",
+			"subagent_cancel",
 			"summarize_context",
 			"write",
 		]);
@@ -96,6 +98,8 @@ describe("regression #3592: no-builtin-tools keeps extension tools enabled", () 
 			"list_context",
 			"prune_context",
 			"summarize_context",
+			"run_async",
+			"subagent_cancel",
 			"dynamic_tool",
 		]);
 		expect(session.systemPrompt).toContain("- dynamic_tool: Run dynamic test behavior");
@@ -129,7 +133,13 @@ describe("regression #3592: no-builtin-tools keeps extension tools enabled", () 
 			noTools: "builtin",
 		});
 
-		expect(session.getActiveToolNames()).toEqual(["list_context", "prune_context", "summarize_context"]);
+		expect(session.getActiveToolNames()).toEqual([
+			"list_context",
+			"prune_context",
+			"summarize_context",
+			"run_async",
+			"subagent_cancel",
+		]);
 		expect(session.systemPrompt).toContain("- prune_context:");
 		expect(session.systemPrompt).not.toContain("- read:");
 		session.dispose();

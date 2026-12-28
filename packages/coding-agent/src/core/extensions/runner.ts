@@ -388,6 +388,8 @@ export class ExtensionRunner {
 	private shutdownHandler: ShutdownHandler = () => {};
 	private shortcutDiagnostics: ResourceDiagnostic[] = [];
 	private commandDiagnostics: ResourceDiagnostic[] = [];
+	/** Provider id -> entry path of the extension that registered it (subagent child pass-through). */
+	private providerExtensionPaths = new Map<string, string>();
 	private staleMessage: string | undefined;
 	private uiPromptDepth = 0;
 	private activeUIPrompt: { kind: UIPromptKind; title?: string } | undefined;
@@ -457,6 +459,7 @@ export class ExtensionRunner {
 				} else {
 					this.modelRegistry.registerProvider(name, config);
 				}
+				this.providerExtensionPaths.set(name, extensionPath);
 			} catch (err) {
 				this.emitError({
 					extensionPath,
@@ -474,6 +477,7 @@ export class ExtensionRunner {
 				} else {
 					this.modelRegistry.registerProvider(provider);
 				}
+				this.providerExtensionPaths.set(provider.id, extensionPath);
 			} catch (err) {
 				this.emitError({
 					extensionPath,
@@ -487,14 +491,16 @@ export class ExtensionRunner {
 
 		// From this point on, provider registration/unregistration takes effect immediately
 		// without requiring a /reload.
-		this.runtime.registerProvider = (name, config) => {
+		this.runtime.registerProvider = (name, config, extensionPath) => {
+			if (extensionPath) this.providerExtensionPaths.set(name, extensionPath);
 			if (providerActions?.registerProvider) {
 				providerActions.registerProvider(name, config);
 				return;
 			}
 			this.modelRegistry.registerProvider(name, config);
 		};
-		this.runtime.registerNativeProvider = (provider) => {
+		this.runtime.registerNativeProvider = (provider, extensionPath) => {
+			if (extensionPath) this.providerExtensionPaths.set(provider.id, extensionPath);
 			if (providerActions?.registerNativeProvider) {
 				providerActions.registerNativeProvider(provider);
 				return;
@@ -502,12 +508,18 @@ export class ExtensionRunner {
 			this.modelRegistry.registerProvider(provider);
 		};
 		this.runtime.unregisterProvider = (name) => {
+			this.providerExtensionPaths.delete(name);
 			if (providerActions?.unregisterProvider) {
 				providerActions.unregisterProvider(name);
 				return;
 			}
 			this.modelRegistry.unregisterProvider(name);
 		};
+	}
+
+	/** Entry path of the extension that registered this provider, if any. */
+	getProviderExtensionPath(provider: string): string | undefined {
+		return this.providerExtensionPaths.get(provider);
 	}
 
 	bindCommandContext(actions?: ExtensionCommandContextActions): void {

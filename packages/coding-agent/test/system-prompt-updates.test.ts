@@ -54,7 +54,7 @@ describe("system prompt updates", () => {
 				"cwd",
 				"context_hygiene",
 			]);
-			// The fork's curation tools join the default active loadout.
+			// The fork's curation and subagent tools join the default active loadout.
 			expect(head.toolsAdded?.map((tool) => tool.name)).toEqual([
 				"read",
 				"bash",
@@ -63,6 +63,8 @@ describe("system prompt updates", () => {
 				"list_context",
 				"prune_context",
 				"summarize_context",
+				"run_async",
+				"subagent_cancel",
 			]);
 			expect(getSystemMessageText(head)).toBe(harness.session.systemPrompt);
 		} finally {
@@ -236,6 +238,8 @@ describe("system prompt updates", () => {
 				"list_context",
 				"prune_context",
 				"summarize_context",
+				"run_async",
+				"subagent_cancel",
 				"second",
 			]);
 			expect(initial.sections?.tools).toContain("first prompt snippet");
@@ -252,6 +256,8 @@ describe("system prompt updates", () => {
 					{ name: "list_context" },
 					{ name: "prune_context" },
 					{ name: "summarize_context" },
+					{ name: "run_async" },
+					{ name: "subagent_cancel" },
 				],
 				timestamp: expect.any(Number),
 			});
@@ -309,6 +315,8 @@ describe("system prompt updates", () => {
 				{ name: "list_context" },
 				{ name: "prune_context" },
 				{ name: "summarize_context" },
+				{ name: "run_async" },
+				{ name: "subagent_cancel" },
 			]);
 			expect(update?.toolsAdded).toBeUndefined();
 			expect(harness.session.getActiveToolNames()).toEqual(["second"]);

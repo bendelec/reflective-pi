@@ -31,6 +31,8 @@ describe("SettingsSelectorComponent", () => {
 			fullscreenScrollbar: "auto",
 			fullscreenCopyOnSelect: true,
 			warnings: {},
+			subagentMaxParallel: 2,
+			subagentTierCaps: { high: null, mid: null, low: null },
 			defaultModel: "not set",
 			availableDefaultModels: [],
 			availableThinkingLevels: [],
@@ -66,6 +68,8 @@ describe("SettingsSelectorComponent", () => {
 			terminalTheme: "dark",
 			availableThemes: ["dark", "light"],
 			warnings: {},
+			subagentMaxParallel: 2,
+			subagentTierCaps: { high: null, mid: null, low: null },
 		} as unknown as SettingsConfig;
 		const callbacks = { onThemePreview: vi.fn(), onCancel: () => {} } as unknown as SettingsCallbacks;
 		const list = new SettingsSelectorComponent(config, callbacks).getSettingsList();
@@ -91,6 +95,8 @@ describe("SettingsSelectorComponent", () => {
 			terminalTheme: "dark",
 			availableThemes: ["dark", "light", "other"],
 			warnings: {},
+			subagentMaxParallel: 2,
+			subagentTierCaps: { high: null, mid: null, low: null },
 		} as unknown as SettingsConfig;
 		const callbacks = { onThemePreview: vi.fn(), onCancel: () => {} } as unknown as SettingsCallbacks;
 		const list = new SettingsSelectorComponent(config, callbacks).getSettingsList();

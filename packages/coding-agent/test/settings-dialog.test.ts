@@ -24,6 +24,8 @@ function baseConfig(): SettingsConfig {
 		fullscreenScrollbar: "auto",
 		fullscreenCopyOnSelect: true,
 		warnings: {},
+		subagentMaxParallel: 2,
+		subagentTierCaps: { high: null, mid: null, low: null },
 		defaultModel: "not set",
 		availableDefaultModels: [],
 		availableThinkingLevels: [],

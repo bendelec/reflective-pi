@@ -142,7 +142,7 @@ import { CustomEntryComponent } from "./components/custom-entry.ts";
 import { CustomMessageComponent } from "./components/custom-message.ts";
 import { DaxnutsComponent } from "./components/daxnuts.ts";
 import { DynamicBorder } from "./components/dynamic-border.ts";
-import { showSpecDialog, showSpecMenu } from "./components/extension-dialog.ts";
+import { showSpecDialog, showSpecMenu, showSpecMenuDetailed } from "./components/extension-dialog.ts";
 import { ExtensionEditorComponent } from "./components/extension-editor.ts";
 import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
 import { FooterComponent, formatTokens } from "./components/footer.ts";
@@ -170,6 +170,7 @@ import {
 	type StatusIndicator,
 	WorkingStatusIndicator,
 } from "./components/status-indicator.ts";
+import { SubagentViewer } from "./components/subagent-view.ts";
 import { ThinkingSelectorComponent } from "./components/thinking-selector.ts";
 import { ToolExecutionComponent } from "./components/tool-execution.ts";
 import { TreeSelectorComponent } from "./components/tree-selector.ts";
@@ -3015,6 +3016,11 @@ export class InteractiveMode {
 				await this.handleModelProfileCommand(profileName);
 				return;
 			}
+			if (text === "/subagents" || text.startsWith("/subagents ")) {
+				this.editor.setText("");
+				await this.handleSubagentsCommand();
+				return;
+			}
 			if (text === "/thinking" || text.startsWith("/thinking ")) {
 				const searchTerm = text.startsWith("/thinking ") ? text.slice(10).trim() : undefined;
 				this.editor.setText("");
@@ -3291,6 +3297,12 @@ export class InteractiveMode {
 			case "thinking_level_changed":
 				this.footer.invalidate();
 				this.updateEditorBorderColor();
+				break;
+
+			case "subagents_changed":
+				this.setExtensionStatus("subagents", this.session.subagents?.statusLabel());
+				this.footer.invalidate();
+				this.ui.requestRender();
 				break;
 
 			case "message_start":
@@ -4773,6 +4785,12 @@ export class InteractiveMode {
 						this.editor.setAutocompleteMaxVisible(maxVisible);
 					}
 				},
+				onSubagentMaxParallelChange: (maxParallel) => {
+					this.settingsManager.setSubagentMaxParallel(maxParallel);
+				},
+				onSubagentTierCapChange: (tier, cap) => {
+					this.settingsManager.setSubagentTierCap(tier, cap);
+				},
 				onClearOnShrinkChange: (enabled) => {
 					this.settingsManager.setClearOnShrink(enabled);
 					this.ui.setClearOnShrink(enabled);
@@ -4846,6 +4864,12 @@ export class InteractiveMode {
 			fullscreenScrollbar: settings.getFullscreenScrollbar(),
 			fullscreenCopyOnSelect: settings.getFullscreenCopyOnSelect(),
 			warnings: settings.getWarnings(),
+			subagentMaxParallel: settings.getSubagentSettings()?.maxParallel ?? 2,
+			subagentTierCaps: {
+				high: settings.getSubagentSettings()?.maxParallelPerTier?.high ?? null,
+				mid: settings.getSubagentSettings()?.maxParallelPerTier?.mid ?? null,
+				low: settings.getSubagentSettings()?.maxParallelPerTier?.low ?? null,
+			},
 		};
 	}
 
@@ -5049,6 +5073,57 @@ export class InteractiveMode {
 			this.showStatus(`Model profile: ${profileName} (${model.id})`);
 		} catch (error) {
 			this.showError(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	/** Subagent management menu: attach live view, cancel, or show stored results. */
+	private async handleSubagentsCommand(): Promise<void> {
+		const service = this.session.subagents;
+		if (!service) {
+			this.showStatus("Subagents are not available at this delegation depth.");
+			return;
+		}
+		for (;;) {
+			const jobs = service.list();
+			if (jobs.length === 0) {
+				this.showStatus("No subagents in this session.");
+				return;
+			}
+			const isActive = (state: string) => state === "queued" || state === "running" || state === "cancelling";
+			const items = jobs.map((job) => ({
+				value: job.id,
+				label: `${job.id}  ${job.state}  ${job.prompt}`,
+				description: `${job.model} (${job.tier})`,
+				actions: [
+					...(isActive(job.state) ? [{ id: "attach", label: "Attach" }] : []),
+					...(job.state === "queued" || job.state === "running" ? [{ id: "cancel", label: "Cancel" }] : []),
+					...(job.result ? [{ id: "show", label: "Result" }] : []),
+				],
+			}));
+			const choice = await showSpecMenuDetailed(
+				this.ui,
+				{ title: `Subagents — ${service.occupancyText()}`, items, filterable: true },
+				undefined,
+				this.extensionDialogClosers,
+			);
+			if (!choice) return;
+			const job = service.get(choice.value);
+			if (!job) continue;
+			const action = choice.action ?? (isActive(job.state) ? "attach" : job.result ? "show" : undefined);
+			if (action === "attach") {
+				await this.showExtensionCustom<void>(
+					(tui, thm, keybindings, done) =>
+						new SubagentViewer(tui, thm, keybindings, () => done(), job.activity, job),
+					{ overlay: true, overlayOptions: { width: "100%", maxHeight: "100%", anchor: "top-center" } },
+				);
+			} else if (action === "cancel") {
+				const result = service.cancel(job.id);
+				if (result.ok) this.showStatus(result.message);
+				else this.showWarning(result.message);
+			} else if (action === "show") {
+				this.showStatus(job.result ?? "No result stored for this job.");
+			}
+			// Reopen the menu with fresh job state after each action.
 		}
 	}
 

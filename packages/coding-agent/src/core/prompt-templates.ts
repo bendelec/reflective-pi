@@ -16,6 +16,8 @@ export interface PromptTemplate {
 	content: string;
 	sourceInfo: SourceInfo;
 	filePath: string; // Absolute path to the template file
+	/** Raw frontmatter key/value pairs (e.g. model, tier, thinking, sampling fields). */
+	frontmatter?: Record<string, unknown>;
 }
 
 /**
@@ -148,6 +150,7 @@ function loadTemplateFromFile(
 			content: body,
 			sourceInfo,
 			filePath,
+			frontmatter,
 		},
 		diagnostics,
 	};

@@ -51,6 +51,10 @@ const OVERRIDE_PATHS: Record<string, readonly string[]> = {
 	"fullscreen-copy-on-select": ["fullscreenCopyOnSelect"],
 	theme: ["theme"],
 	"warnings.anthropic-extra-usage": ["warnings", "anthropicExtraUsage"],
+	"subagent-max-parallel": ["subagents", "maxParallel"],
+	"subagent-cap-high": ["subagents", "maxParallelPerTier", "high"],
+	"subagent-cap-mid": ["subagents", "maxParallelPerTier", "mid"],
+	"subagent-cap-low": ["subagents", "maxParallelPerTier", "low"],
 };
 
 const EXCLUDED_IDS = new Set(["cache-warming-mode", "default-project-trust"]);
@@ -151,6 +155,8 @@ export function createProfileOverridesList(options: ProfileOverridesListOptions)
 		onEditorPaddingXChange: (padding) => write(OVERRIDE_PATHS["editor-padding"]!, padding),
 		onOutputPadChange: (padding) => write(OVERRIDE_PATHS["output-padding"]!, padding),
 		onAutocompleteMaxVisibleChange: (maxVisible) => write(OVERRIDE_PATHS["autocomplete-max-visible"]!, maxVisible),
+		onSubagentMaxParallelChange: (maxParallel) => write(OVERRIDE_PATHS["subagent-max-parallel"]!, maxParallel),
+		onSubagentTierCapChange: (tier, cap) => write(OVERRIDE_PATHS[`subagent-cap-${tier}`]!, cap),
 		onQuietStartupChange: (enabled) => write(OVERRIDE_PATHS["quiet-startup"]!, enabled),
 		onDefaultProjectTrustChange: () => {}, // excluded: global-only setting
 		onClearOnShrinkChange: (enabled) => write(OVERRIDE_PATHS["clear-on-shrink"]!, enabled),

@@ -45,6 +45,8 @@ const CONFIG = {
 	fullscreenScrollbar: "auto",
 	fullscreenCopyOnSelect: true,
 	warnings: {},
+	subagentMaxParallel: 2,
+	subagentTierCaps: { high: null, mid: null, low: null },
 } as unknown as SettingsConfig;
 
 function createList(overrides: Partial<Settings>, onChange = vi.fn()) {

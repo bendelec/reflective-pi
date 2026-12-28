@@ -73,6 +73,8 @@ describe("defaultTools setting", () => {
 			"powershell",
 			"prune_context",
 			"read",
+			"run_async",
+			"subagent_cancel",
 			"summarize_context",
 			"write",
 		]);
@@ -82,6 +84,8 @@ describe("defaultTools setting", () => {
 			"list_context",
 			"prune_context",
 			"summarize_context",
+			"run_async",
+			"subagent_cancel",
 		]);
 		expect(session.systemPrompt).toContain("- grep:");
 		expect(session.systemPrompt).not.toContain("- read:");
@@ -99,6 +103,8 @@ describe("defaultTools setting", () => {
 			"list_context",
 			"prune_context",
 			"summarize_context",
+			"run_async",
+			"subagent_cancel",
 		]);
 		expect(session.systemPrompt).toContain("- powershell: Execute PowerShell commands");
 		expect(session.systemPrompt).not.toContain("- bash:");
@@ -147,8 +153,10 @@ describe("defaultTools setting", () => {
 			"grep",
 			"list_context",
 			"prune_context",
+			"run_async",
 			"sdk_tool",
 			"static_tool",
+			"subagent_cancel",
 			"summarize_context",
 		]);
 		expect(session.getAllTools().map((tool) => tool.name)).toEqual(
@@ -168,6 +176,8 @@ describe("defaultTools setting", () => {
 			"list_context",
 			"prune_context",
 			"summarize_context",
+			"run_async",
+			"subagent_cancel",
 		]);
 		excludedSession.dispose();
 
@@ -201,10 +211,19 @@ describe("defaultTools setting", () => {
 			"powershell",
 			"prune_context",
 			"read",
+			"run_async",
+			"subagent_cancel",
 			"summarize_context",
 			"write",
 		]);
-		expect(session.getActiveToolNames()).toEqual(["ls", "list_context", "prune_context", "summarize_context"]);
+		expect(session.getActiveToolNames()).toEqual([
+			"ls",
+			"list_context",
+			"prune_context",
+			"summarize_context",
+			"run_async",
+			"subagent_cancel",
+		]);
 		session.dispose();
 	});
 });

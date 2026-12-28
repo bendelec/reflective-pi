@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- Core subagents: `run_async` runs a prompt template in a background child process with its own model binding (frontmatter `model`, `tier`, `thinking`, and sampling fields); results arrive automatically as a later turn. `subagent_cancel` withdraws queued or running jobs. `/subagents` opens a management menu with a read-only live attach view. Admission queues instead of rejecting: a global cap (`subagents.maxParallel`, default 2) plus optional per-tier caps (`subagents.maxParallelPerTier`) gate running jobs, both overridable per model profile; spawn results and periodic status messages report occupancy, waiting reason, and queue position. Delegation depth stays capped at 2.
+
+### Changed
+
+- Prompt templates expose their raw frontmatter (`PromptTemplate.frontmatter`) for model/tier/sampling binding.
+- Subagent execution moved from the private workspace extension into the harness; the synchronous `run` tool is removed (async-only). The workspace extension keeps provider discovery, `/sampling`, and parent-resource inheritance.
+
+### Removed
+
+- Synchronous `run` subagent tool (use `run_async`; results arrive as a later turn while the main session stays responsive).
+
 ## [0.93.0] - 2026-12-28
 
 ### Added

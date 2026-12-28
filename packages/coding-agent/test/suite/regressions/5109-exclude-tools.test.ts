@@ -56,6 +56,8 @@ describe("regression #5109: exclude tools", () => {
 				"edit",
 				"list_context",
 				"prune_context",
+				"run_async",
+				"subagent_cancel",
 				"summarize_context",
 				"write",
 			]);

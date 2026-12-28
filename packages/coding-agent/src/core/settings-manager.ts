@@ -9,7 +9,8 @@ import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
 import { normalizePath, resolvePath } from "../utils/paths.ts";
 import { stripBom } from "../utils/text.ts";
 import { DEFAULT_HTTP_IDLE_TIMEOUT_MS, parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
-import type { ModelProfile } from "./model-profiles.ts";
+import type { ModelProfile, ModelTier } from "./model-profiles.ts";
+import type { SubagentSettings } from "./subagents.ts";
 
 export interface CompactionModelOverride {
 	reserveTokens?: number;
@@ -120,6 +121,7 @@ export interface Settings {
 	defaultProvider?: string;
 	defaultModel?: string;
 	modelProfiles?: Record<string, ModelProfile>; // user settings only
+	subagents?: SubagentSettings;
 	defaultThinkingLevel?: ThinkingLevel;
 	modelThinkingLevels?: Record<string, ThinkingLevel>; // per-model default thinking level overrides keyed by "provider/modelId"
 	transport?: TransportSetting; // default: "auto"
@@ -1431,6 +1433,26 @@ export class SettingsManager {
 	setEditorPaddingX(padding: number): void {
 		this.globalSettings.editorPaddingX = Math.max(0, Math.min(3, Math.floor(padding)));
 		this.markModified("editorPaddingX");
+		this.save();
+	}
+
+	getSubagentSettings(): SubagentSettings | undefined {
+		return this.settings.subagents;
+	}
+
+	setSubagentMaxParallel(maxParallel: number): void {
+		this.globalSettings.subagents ??= {};
+		this.globalSettings.subagents.maxParallel = Math.max(1, Math.floor(maxParallel));
+		this.markModified("subagents", "maxParallel");
+		this.save();
+	}
+
+	/** null = unlimited within the global cap. */
+	setSubagentTierCap(tier: ModelTier, cap: number | null): void {
+		this.globalSettings.subagents ??= {};
+		this.globalSettings.subagents.maxParallelPerTier ??= {};
+		this.globalSettings.subagents.maxParallelPerTier[tier] = cap === null ? null : Math.max(1, Math.floor(cap));
+		this.markModified("subagents", "maxParallelPerTier");
 		this.save();
 	}
 

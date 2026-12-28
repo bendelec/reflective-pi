@@ -12,6 +12,7 @@ import {
 	Text,
 } from "@earendil-works/pi-tui";
 import { formatHttpIdleTimeoutMs, HTTP_IDLE_TIMEOUT_CHOICES } from "../../../core/http-dispatcher.ts";
+import type { ModelTier } from "../../../core/model-profiles.ts";
 import {
 	CACHE_WARMING_MODES,
 	type CacheWarmingMode,
@@ -86,6 +87,8 @@ export interface SettingsConfig {
 	fullscreenScrollbar: ScrollViewScrollbar;
 	fullscreenCopyOnSelect: boolean;
 	warnings: WarningSettings;
+	subagentMaxParallel: number;
+	subagentTierCaps: Record<ModelTier, number | null>;
 }
 
 export interface SettingsCallbacks {
@@ -114,6 +117,8 @@ export interface SettingsCallbacks {
 	onEditorPaddingXChange: (padding: number) => void;
 	onOutputPadChange: (padding: 0 | 1) => void;
 	onAutocompleteMaxVisibleChange: (maxVisible: number) => void;
+	onSubagentMaxParallelChange: (maxParallel: number) => void;
+	onSubagentTierCapChange: (tier: ModelTier, cap: number | null) => void;
 	onQuietStartupChange: (enabled: boolean) => void;
 	onDefaultProjectTrustChange: (defaultProjectTrust: DefaultProjectTrust) => void;
 	onClearOnShrinkChange: (enabled: boolean) => void;
@@ -826,6 +831,29 @@ export function buildSettingsItems(
 		values: ["true", "false"],
 	});
 
+	// Subagent concurrency limits (insert after terminal-progress)
+	const terminalProgressIndex = items.findIndex((item) => item.id === "terminal-progress");
+	const subagentItems: SettingItem[] = [
+		{
+			id: "subagent-max-parallel",
+			label: "Subagents max parallel",
+			description: "Global cap on concurrently running subagents (all tiers combined)",
+			currentValue: String(config.subagentMaxParallel ?? 2),
+			values: ["1", "2", "3", "4", "6", "8", "12"],
+		},
+		...(["high", "mid", "low"] as const).map((tier): SettingItem => {
+			const cap = config.subagentTierCaps?.[tier] ?? null;
+			return {
+				id: `subagent-cap-${tier}`,
+				label: `Subagents ${tier} tier cap`,
+				description: `Max running ${tier}-tier subagents; unlimited stays within the global cap`,
+				currentValue: cap === null ? "unlimited" : String(cap),
+				values: ["1", "2", "3", "4", "6", "8", "unlimited"],
+			};
+		}),
+	];
+	items.splice(terminalProgressIndex + 1, 0, ...subagentItems);
+
 	const dispatch = (id: string, newValue: string): void => {
 		switch (id) {
 			case "autocompact":
@@ -911,6 +939,16 @@ export function buildSettingsItems(
 			case "terminal-progress":
 				callbacks.onShowTerminalProgressChange(newValue === "true");
 				break;
+			case "subagent-max-parallel":
+				callbacks.onSubagentMaxParallelChange(parseInt(newValue, 10));
+				break;
+			case "subagent-cap-high":
+			case "subagent-cap-mid":
+			case "subagent-cap-low": {
+				const tier = newValue === "unlimited" ? null : parseInt(newValue, 10);
+				callbacks.onSubagentTierCapChange(id.slice("subagent-cap-".length) as ModelTier, tier);
+				break;
+			}
 			case "fullscreen-exit-output":
 				callbacks.onFullscreenExitOutputChange(newValue as FullscreenExitOutput);
 				break;

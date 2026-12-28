@@ -57,3 +57,31 @@ Place the template in your user or project prompt directory. Conventional prompt
 Settings and packages can select nested Markdown files; a package manifest can narrow discovery with explicit paths and globs. See [Settings](settings.md#resources) and [Pi Packages](packages.md) for these options.
 
 Project templates become commands in the editor after trust is granted. Review their content before trusting an unfamiliar project. See [Security](security.md#understand-project-trust).
+
+<a id="run-templates-as-subagents"></a>
+
+## Run templates as subagents
+
+The `run_async` tool runs a template in a background child process instead of the current session, with its own model binding. The main session stays responsive; the result arrives automatically as a later turn. `subagent_cancel` withdraws a queued or running job, and `/subagents` opens a management menu (attach a read-only live view, cancel, show stored results).
+
+Frontmatter binds the child's model and sampling:
+
+```markdown
+---
+description: Draft narrative prose
+tier: high
+# Or bind an exact model; this wins over tier:
+# model: venice/zai-org-glm-5-2
+thinking: low
+temperature: 0.9
+---
+Write prose for $@.
+```
+
+- `tier` (`high`, `mid`, `low`) resolves through the active [model profile](models.md#model-tier-profiles). Without a profile, tier-bound templates fail with a clear error.
+- `model` is an exact `provider/modelId` reference and overrides `tier`.
+- With neither, the child inherits the parent session's model.
+- `thinking` overrides the inherited thinking level.
+- Numeric sampling fields (`temperature`, `top_p`, `top_k`, `frequency_penalty`, `presence_penalty`, `repetition_penalty`) apply only to `openai-completions` models and are validated before spawning.
+
+Spawning always creates a job; admission to running is gated by `subagents.maxParallel` (global) and `subagents.maxParallelPerTier` (per tier), both configurable in [settings](settings.md) and overridable per model profile. Excess jobs queue FIFO and start automatically when a slot frees; the spawn result reports occupancy, the waiting reason, and the queue position. Children run with a restricted environment (no extensions except the provider registration needed for the selected model). Delegation depth is capped at 2: a subagent's subagent cannot delegate further.
