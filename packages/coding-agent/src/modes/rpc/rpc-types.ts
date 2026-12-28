@@ -10,6 +10,7 @@ import type { ImageContent, Model } from "@earendil-works/pi-ai";
 import type { SessionStats } from "../../core/agent-session.ts";
 import type { BashResult } from "../../core/bash-executor.ts";
 import type { CompactionResult } from "../../core/compaction/index.ts";
+import type { DialogSpec, DialogValues, MenuSpec } from "../../core/extensions/ui-spec.ts";
 import type { SessionEntry, SessionTreeNode } from "../../core/session-manager.ts";
 import type { SourceInfo } from "../../core/source-info.ts";
 
@@ -255,6 +256,8 @@ export type RpcExtensionUIRequest =
 			timeout?: number;
 	  }
 	| { type: "extension_ui_request"; id: string; method: "editor"; title: string; prefill?: string }
+	| { type: "extension_ui_request"; id: string; method: "dialog"; spec: DialogSpec; timeout?: number }
+	| { type: "extension_ui_request"; id: string; method: "menu"; spec: MenuSpec; timeout?: number }
 	| {
 			type: "extension_ui_request";
 			id: string;
@@ -288,6 +291,7 @@ export type RpcExtensionUIRequest =
 export type RpcExtensionUIResponse =
 	| { type: "extension_ui_response"; id: string; value: string }
 	| { type: "extension_ui_response"; id: string; confirmed: boolean }
+	| { type: "extension_ui_response"; id: string; values: DialogValues }
 	| { type: "extension_ui_response"; id: string; cancelled: true };
 
 // ============================================================================

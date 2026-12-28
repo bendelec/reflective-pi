@@ -41,6 +41,10 @@ export interface Keybindings {
 	"tui.select.pageDown": true;
 	"tui.select.confirm": true;
 	"tui.select.cancel": true;
+	// Dialog navigation
+	"tui.dialog.nextField": true;
+	"tui.dialog.previousField": true;
+	"tui.dialog.toggle": true;
 	// Alternate-screen viewport navigation
 	"tui.altScreen.pageUp": true;
 	"tui.altScreen.pageDown": true;
@@ -156,6 +160,9 @@ export const TUI_KEYBINDINGS = {
 		defaultKeys: ["escape", "ctrl+c"],
 		description: "Cancel selection",
 	},
+	"tui.dialog.nextField": { defaultKeys: "tab", description: "Focus next dialog field" },
+	"tui.dialog.previousField": { defaultKeys: "shift+tab", description: "Focus previous dialog field" },
+	"tui.dialog.toggle": { defaultKeys: "space", description: "Toggle dialog checkbox / open dropdown" },
 	// These intentionally shadow the unmodified editor bindings in fullscreen mode.
 	"tui.altScreen.pageUp": {
 		defaultKeys: "pageUp",

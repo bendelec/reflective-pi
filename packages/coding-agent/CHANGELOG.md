@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- Dialog framework in `pi-tui`: `Dialog` container (border, title, button row, internal scrolling) with `TextField`, `SelectField`, and `ToggleField` components, Tab/Shift+Tab focus cycling via configurable keybindings, and mouse support through the overlay dispatch.
+- Serializable extension dialog specs (`DialogSpec`, `MenuSpec`, `DialogFieldSpec`) and new `ctx.ui.dialog()` / `ctx.ui.menu()` APIs. Specs are plain data (no closures), so RPC mode forwards them verbatim to clients; dialogs are overlay-based and stackable, with timeout and abort support.
+
+### Changed
+
+- `ctx.ui.select()`, `ctx.ui.confirm()`, and `ctx.ui.input()` now render as overlay dialogs instead of inline editor replacements. Same signatures; multiple dialogs can now be open at once, and opening a new one no longer dismisses the previous.
+
 ## [0.89.0] - 2026-12-07
 
 ### Breaking Changes

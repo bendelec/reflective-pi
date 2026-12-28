@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import {
+	type DialogTheme,
 	type EditorTheme,
 	getCapabilities,
 	type MarkdownTheme,
@@ -1219,6 +1220,22 @@ export function getSelectListTheme(): SelectListTheme {
 export function getEditorTheme(): EditorTheme {
 	return {
 		borderColor: (text: string) => theme.fg("borderMuted", text),
+		selectList: getSelectListTheme(),
+	};
+}
+
+export function getDialogTheme(): DialogTheme {
+	return {
+		border: (text: string) => theme.fg("border", text),
+		title: (text: string) => theme.fg("accent", theme.bold(text)),
+		label: (text: string) => theme.fg("text", text),
+		focusedLabel: (text: string) => theme.fg("accent", text),
+		value: (text: string) => theme.fg("text", text),
+		placeholder: (text: string) => theme.fg("muted", text),
+		error: (text: string) => theme.fg("error", text),
+		button: (text: string) => theme.fg("muted", text),
+		buttonFocused: (text: string) => theme.fg("accent", theme.bold(text)),
+		scrollInfo: (text: string) => theme.fg("muted", text),
 		selectList: getSelectListTheme(),
 	};
 }

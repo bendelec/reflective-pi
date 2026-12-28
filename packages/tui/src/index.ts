@@ -12,6 +12,20 @@ export {
 // Components
 export { Box } from "./components/box.ts";
 export { CancellableLoader } from "./components/cancellable-loader.ts";
+export {
+	Dialog,
+	type DialogField,
+	type DialogFieldEntry,
+	type DialogFieldValue,
+	type DialogOptions,
+	type DialogTheme,
+	SelectField,
+	type SelectFieldOptions,
+	TextField,
+	type TextFieldOptions,
+	ToggleField,
+	type ToggleFieldOptions,
+} from "./components/dialog.ts";
 export { Editor, type EditorOptions, type EditorTheme } from "./components/editor.ts";
 export { HStack } from "./components/h-stack.ts";
 export { Image, type ImageOptions, type ImageTheme } from "./components/image.ts";

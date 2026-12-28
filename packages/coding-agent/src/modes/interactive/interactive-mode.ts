@@ -140,8 +140,8 @@ import { CustomEntryComponent } from "./components/custom-entry.ts";
 import { CustomMessageComponent } from "./components/custom-message.ts";
 import { DaxnutsComponent } from "./components/daxnuts.ts";
 import { DynamicBorder } from "./components/dynamic-border.ts";
+import { showSpecDialog, showSpecMenu } from "./components/extension-dialog.ts";
 import { ExtensionEditorComponent } from "./components/extension-editor.ts";
-import { ExtensionInputComponent } from "./components/extension-input.ts";
 import { ExtensionSelectorComponent } from "./components/extension-selector.ts";
 import { FooterComponent, formatTokens } from "./components/footer.ts";
 import { formatKeyText, keyDisplayText, keyHint, keyText, rawKeyHint } from "./components/keybinding-hints.ts";
@@ -513,7 +513,8 @@ export class InteractiveMode {
 
 	// Extension UI state
 	private extensionSelector: ExtensionSelectorComponent | undefined = undefined;
-	private extensionInput: ExtensionInputComponent | undefined = undefined;
+	/** Dismissers for open overlay spec dialogs/menus; invoked on session reset. */
+	private extensionDialogClosers = new Set<() => void>();
 	private extensionEditor: ExtensionEditorComponent | undefined = undefined;
 	private extensionTerminalInputSubscriptions = new Set<{
 		handler: (data: string) => { consume?: boolean; data?: string } | undefined;
@@ -2302,9 +2303,8 @@ export class InteractiveMode {
 		if (this.extensionSelector) {
 			this.hideExtensionSelector();
 		}
-		if (this.extensionInput) {
-			this.hideExtensionInput();
-		}
+		for (const dismiss of [...this.extensionDialogClosers]) dismiss();
+		this.extensionDialogClosers.clear();
 		if (this.extensionEditor) {
 			this.hideExtensionEditor();
 		}
@@ -2474,9 +2474,31 @@ export class InteractiveMode {
 
 	private createExtensionUIContext(): ExtensionUIContext {
 		return {
-			select: (title, options, opts) => this.showExtensionSelector(title, options, opts),
-			confirm: (title, message, opts) => this.showExtensionConfirm(title, message, opts),
-			input: (title, placeholder, opts) => this.showExtensionInput(title, placeholder, opts),
+			select: (title, options, opts) =>
+				showSpecMenu(
+					this.ui,
+					{ title, items: options.map((option) => ({ value: option, label: option })) },
+					opts,
+					this.extensionDialogClosers,
+				),
+			confirm: async (title, message, opts) =>
+				(await showSpecDialog(
+					this.ui,
+					{ title, message, fields: [], okLabel: "Yes", cancelLabel: "No" },
+					opts,
+					this.extensionDialogClosers,
+				)) !== undefined,
+			input: async (title, placeholder, opts) => {
+				const values = await showSpecDialog(
+					this.ui,
+					{ title, fields: [{ type: "text", id: "value", label: "", placeholder }] },
+					opts,
+					this.extensionDialogClosers,
+				);
+				return values === undefined ? undefined : String(values.value ?? "");
+			},
+			dialog: (spec, opts) => showSpecDialog(this.ui, spec, opts, this.extensionDialogClosers),
+			menu: (spec, opts) => showSpecMenu(this.ui, spec, opts, this.extensionDialogClosers),
 			notify: (message, type) => this.showExtensionNotify(message, type),
 			onTerminalInput: (handler) => this.addExtensionTerminalInputListener(handler),
 			setStatus: (key, text) => this.setExtensionStatus(key, text),
@@ -2600,62 +2622,6 @@ export class InteractiveMode {
 			formatMissingSessionCwdPrompt(error.issue),
 		);
 		return confirmed ? error.issue.fallbackCwd : undefined;
-	}
-
-	/**
-	 * Show a text input for extensions.
-	 */
-	private showExtensionInput(
-		title: string,
-		placeholder?: string,
-		opts?: ExtensionUIDialogOptions,
-	): Promise<string | undefined> {
-		return new Promise((resolve) => {
-			if (opts?.signal?.aborted) {
-				resolve(undefined);
-				return;
-			}
-
-			const onAbort = () => {
-				this.hideExtensionInput();
-				resolve(undefined);
-			};
-			opts?.signal?.addEventListener("abort", onAbort, { once: true });
-
-			this.extensionInput = new ExtensionInputComponent(
-				title,
-				placeholder,
-				(value) => {
-					opts?.signal?.removeEventListener("abort", onAbort);
-					this.hideExtensionInput();
-					resolve(value);
-				},
-				() => {
-					opts?.signal?.removeEventListener("abort", onAbort);
-					this.hideExtensionInput();
-					resolve(undefined);
-				},
-				{ tui: this.ui, timeout: opts?.timeout },
-			);
-
-			this.disposeActiveSelector();
-			this.editorContainer.clear();
-			this.editorContainer.addChild(this.extensionInput);
-			this.ui.setFocus(this.extensionInput);
-			this.ui.requestRender();
-		});
-	}
-
-	/**
-	 * Hide the extension input.
-	 */
-	private hideExtensionInput(): void {
-		this.extensionInput?.dispose();
-		this.editorContainer.clear();
-		this.editorContainer.addChild(this.editor);
-		this.extensionInput = undefined;
-		this.ui.setFocus(this.editor);
-		this.ui.requestRender();
 	}
 
 	/**

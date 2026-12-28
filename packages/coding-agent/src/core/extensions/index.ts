@@ -62,6 +62,11 @@ export type {
 	CustomMessageEntryDraft,
 	CustomToolCallEvent,
 	CustomToolResultEvent,
+	// Serializable dialog/menu specs
+	DialogFieldSpec,
+	DialogSelectOption,
+	DialogSpec,
+	DialogValues,
 	EditorFactory,
 	EditToolCallEvent,
 	EditToolResultEvent,
@@ -110,6 +115,7 @@ export type {
 	LsToolResultEvent,
 	MarkdownTransformContext,
 	MarkdownTransformer,
+	MenuSpec,
 	// Events - Message
 	MessageEndEvent,
 	MessageEndEventResult,

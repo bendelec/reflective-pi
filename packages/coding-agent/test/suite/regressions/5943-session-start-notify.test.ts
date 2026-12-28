@@ -14,6 +14,8 @@ function createUiContext(
 		select: async () => undefined,
 		confirm: async () => false,
 		input: async () => undefined,
+		dialog: async () => undefined,
+		menu: async () => undefined,
 		notify: onNotify,
 		onTerminalInput: () => () => {},
 		setStatus: () => {},

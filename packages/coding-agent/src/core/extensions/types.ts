@@ -89,9 +89,17 @@ import type {
 	ReadToolInput,
 	WriteToolInput,
 } from "../tools/index.ts";
+import type { DialogSpec, DialogValues, MenuSpec } from "./ui-spec.ts";
 
 export type { ExecOptions, ExecResult } from "../exec.ts";
 export type { BuildSystemPromptOptions, NormalizedBuildSystemPromptOptions } from "../system-prompt.ts";
+export type {
+	DialogFieldSpec,
+	DialogSelectOption,
+	DialogSpec,
+	DialogValues,
+	MenuSpec,
+} from "./ui-spec.ts";
 export type { AgentToolResult, AgentToolUpdateCallback, ToolExecutionMode };
 export type { AppKeybinding, KeybindingsManager } from "../keybindings.ts";
 
@@ -144,6 +152,16 @@ export interface ExtensionUIContext {
 
 	/** Show a text input dialog. */
 	input(title: string, placeholder?: string, opts?: ExtensionUIDialogOptions): Promise<string | undefined>;
+
+	/**
+	 * Show a modal dialog from a serializable spec. Resolves with the field
+	 * values keyed by field id on submit, or undefined when cancelled.
+	 * Dialogs stack: showing one does not dismiss another.
+	 */
+	dialog(spec: DialogSpec, opts?: ExtensionUIDialogOptions): Promise<DialogValues | undefined>;
+
+	/** Show a menu from a serializable spec. Resolves with the chosen value, or undefined when cancelled. */
+	menu(spec: MenuSpec, opts?: ExtensionUIDialogOptions): Promise<string | undefined>;
 
 	/** Show a notification to the user. */
 	notify(message: string, type?: "info" | "warning" | "error"): void;
@@ -829,7 +847,7 @@ export interface AgentSettledEvent {
 	type: "agent_settled";
 }
 
-export type UIPromptKind = "select" | "confirm" | "input" | "editor" | "custom";
+export type UIPromptKind = "select" | "confirm" | "input" | "editor" | "custom" | "dialog" | "menu";
 
 /** Fired when Pi starts waiting on a blocking user-facing extension UI prompt. */
 export interface UIPromptStartEvent {
