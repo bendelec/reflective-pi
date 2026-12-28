@@ -323,6 +323,7 @@ const noOpUIContext: ExtensionUIContext = {
 	input: async () => undefined,
 	dialog: async () => undefined,
 	menu: async () => undefined,
+	copyToClipboard: async () => {},
 	notify: () => {},
 	onTerminalInput: () => () => {},
 	setStatus: () => {},

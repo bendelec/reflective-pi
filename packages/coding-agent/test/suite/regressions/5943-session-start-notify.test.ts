@@ -16,6 +16,7 @@ function createUiContext(
 		input: async () => undefined,
 		dialog: async () => undefined,
 		menu: async () => undefined,
+		copyToClipboard: async () => {},
 		notify: onNotify,
 		onTerminalInput: () => () => {},
 		setStatus: () => {},

@@ -265,6 +265,7 @@ export type RpcExtensionUIRequest =
 			message: string;
 			notifyType?: "info" | "warning" | "error";
 	  }
+	| { type: "extension_ui_request"; id: string; method: "copyToClipboard"; text: string }
 	| {
 			type: "extension_ui_request";
 			id: string;

@@ -166,6 +166,13 @@ export interface ExtensionUIContext {
 	/** Show a notification to the user. */
 	notify(message: string, type?: "info" | "warning" | "error"): void;
 
+	/**
+	 * Copy text to the system clipboard. Rejects when no clipboard mechanism is
+	 * available. In RPC mode the request is forwarded to the client, which is
+	 * responsible for the actual copy.
+	 */
+	copyToClipboard(text: string): Promise<void>;
+
 	/** Listen to raw terminal input (interactive mode only). Returns an unsubscribe function. */
 	onTerminalInput(handler: TerminalInputHandler): () => void;
 

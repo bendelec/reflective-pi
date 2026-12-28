@@ -2505,6 +2505,7 @@ export class InteractiveMode {
 			dialog: (spec, opts) => showSpecDialog(this.ui, spec, opts, this.extensionDialogClosers),
 			menu: (spec, opts) => showSpecMenu(this.ui, spec, opts, this.extensionDialogClosers),
 			notify: (message, type) => this.showExtensionNotify(message, type),
+			copyToClipboard: (text) => copyToClipboard(text),
 			onTerminalInput: (handler) => this.addExtensionTerminalInputListener(handler),
 			setStatus: (key, text) => this.setExtensionStatus(key, text),
 			setWorkingMessage: (message) => {

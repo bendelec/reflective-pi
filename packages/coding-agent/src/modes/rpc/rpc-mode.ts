@@ -170,6 +170,16 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 			} as RpcExtensionUIRequest);
 		},
 
+		async copyToClipboard(text: string): Promise<void> {
+			// Fire and forget: the client owns the clipboard in RPC mode.
+			output({
+				type: "extension_ui_request",
+				id: crypto.randomUUID(),
+				method: "copyToClipboard",
+				text,
+			} as RpcExtensionUIRequest);
+		},
+
 		onTerminalInput(): () => void {
 			// Raw terminal input not supported in RPC mode
 			return () => {};
