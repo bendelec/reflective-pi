@@ -156,7 +156,7 @@ import {
 import { PruneSelectorComponent } from "./components/prune-selector.ts";
 import { ScopedModelsSelectorComponent } from "./components/scoped-models-selector.ts";
 import { SessionSelectorComponent } from "./components/session-selector.ts";
-import { SettingsSelectorComponent } from "./components/settings-selector.ts";
+import { showSettingsDialog } from "./components/settings-dialog.ts";
 import { SkillInvocationMessageComponent } from "./components/skill-invocation-message.ts";
 import {
 	BranchSummaryStatusIndicator,
@@ -4619,228 +4619,223 @@ export class InteractiveMode {
 	}
 
 	private showSettingsSelector(): void {
-		this.showSelector((done) => {
-			const defaultProvider = this.settingsManager.getDefaultProvider();
-			const defaultModelId = this.settingsManager.getDefaultModel();
-			const defaultModel = defaultProvider && defaultModelId ? `${defaultProvider}/${defaultModelId}` : "not set";
-			const selector = new SettingsSelectorComponent(
-				{
-					autoCompact: this.session.autoCompactionEnabled,
-					defaultModel,
-					currentModel: this.session.model,
-					availableDefaultModels: this.session.modelRuntime.getAvailableSnapshot(),
-					showImages: this.settingsManager.getShowImages(),
-					imageWidthCells: this.settingsManager.getImageWidthCells(),
-					autoResizeImages: this.settingsManager.getImageAutoResize(),
-					blockImages: this.settingsManager.getBlockImages(),
-					enableSkillCommands: this.settingsManager.getEnableSkillCommands(),
-					steeringMode: this.session.steeringMode,
-					followUpMode: this.session.followUpMode,
-					transport: this.settingsManager.getTransport(),
-					httpIdleTimeoutMs: this.settingsManager.getHttpIdleTimeoutMs(),
-					cacheWarmingMode: this.settingsManager.getCacheWarmingMode(),
-					thinkingLevel: this.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL,
-					availableThinkingLevels: [...THINKING_LEVEL_OPTIONS],
-					modelThinkingLevels: this.settingsManager.getAllModelThinkingLevels(),
-					currentTheme: this.themeController.getThemeSelection() || "dark",
-					terminalTheme: this.themeController.getTerminalTheme(),
-					availableThemes: getAvailableThemes(),
-					hideThinkingBlock: this.hideThinkingBlock,
-					mermaidRenderingMode: this.settingsManager.getMermaidRenderingMode(),
-					collapseChangelog: this.settingsManager.getCollapseChangelog(),
-					doubleEscapeAction: this.settingsManager.getDoubleEscapeAction(),
-					treeFilterMode: this.settingsManager.getTreeFilterMode(),
-					showHardwareCursor: this.settingsManager.getShowHardwareCursor(),
-					showCacheMissNotices: this.settingsManager.getShowCacheMissNotices(),
-					defaultProjectTrust: this.settingsManager.getDefaultProjectTrust(),
-					editorPaddingX: this.settingsManager.getEditorPaddingX(),
-					outputPad: this.settingsManager.getOutputPad(),
-					autocompleteMaxVisible: this.settingsManager.getAutocompleteMaxVisible(),
-					quietStartup: this.settingsManager.getQuietStartup(),
-					clearOnShrink: this.settingsManager.getClearOnShrink(),
-					showTerminalProgress: this.settingsManager.getShowTerminalProgress(),
-					fullscreenExitOutput: this.settingsManager.getFullscreenExitOutput(),
-					fullscreenScrollbar: this.settingsManager.getFullscreenScrollbar(),
-					fullscreenCopyOnSelect: this.settingsManager.getFullscreenCopyOnSelect(),
-					warnings: this.settingsManager.getWarnings(),
+		const defaultProvider = this.settingsManager.getDefaultProvider();
+		const defaultModelId = this.settingsManager.getDefaultModel();
+		const defaultModel = defaultProvider && defaultModelId ? `${defaultProvider}/${defaultModelId}` : "not set";
+		void showSettingsDialog(
+			this.ui,
+			{
+				autoCompact: this.session.autoCompactionEnabled,
+				defaultModel,
+				currentModel: this.session.model,
+				availableDefaultModels: this.session.modelRuntime.getAvailableSnapshot(),
+				showImages: this.settingsManager.getShowImages(),
+				imageWidthCells: this.settingsManager.getImageWidthCells(),
+				autoResizeImages: this.settingsManager.getImageAutoResize(),
+				blockImages: this.settingsManager.getBlockImages(),
+				enableSkillCommands: this.settingsManager.getEnableSkillCommands(),
+				steeringMode: this.session.steeringMode,
+				followUpMode: this.session.followUpMode,
+				transport: this.settingsManager.getTransport(),
+				httpIdleTimeoutMs: this.settingsManager.getHttpIdleTimeoutMs(),
+				cacheWarmingMode: this.settingsManager.getCacheWarmingMode(),
+				thinkingLevel: this.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL,
+				availableThinkingLevels: [...THINKING_LEVEL_OPTIONS],
+				modelThinkingLevels: this.settingsManager.getAllModelThinkingLevels(),
+				currentTheme: this.themeController.getThemeSelection() || "dark",
+				terminalTheme: this.themeController.getTerminalTheme(),
+				availableThemes: getAvailableThemes(),
+				hideThinkingBlock: this.hideThinkingBlock,
+				mermaidRenderingMode: this.settingsManager.getMermaidRenderingMode(),
+				collapseChangelog: this.settingsManager.getCollapseChangelog(),
+				doubleEscapeAction: this.settingsManager.getDoubleEscapeAction(),
+				treeFilterMode: this.settingsManager.getTreeFilterMode(),
+				showHardwareCursor: this.settingsManager.getShowHardwareCursor(),
+				showCacheMissNotices: this.settingsManager.getShowCacheMissNotices(),
+				defaultProjectTrust: this.settingsManager.getDefaultProjectTrust(),
+				editorPaddingX: this.settingsManager.getEditorPaddingX(),
+				outputPad: this.settingsManager.getOutputPad(),
+				autocompleteMaxVisible: this.settingsManager.getAutocompleteMaxVisible(),
+				quietStartup: this.settingsManager.getQuietStartup(),
+				clearOnShrink: this.settingsManager.getClearOnShrink(),
+				showTerminalProgress: this.settingsManager.getShowTerminalProgress(),
+				fullscreenExitOutput: this.settingsManager.getFullscreenExitOutput(),
+				fullscreenScrollbar: this.settingsManager.getFullscreenScrollbar(),
+				fullscreenCopyOnSelect: this.settingsManager.getFullscreenCopyOnSelect(),
+				warnings: this.settingsManager.getWarnings(),
+			},
+			{
+				onAutoCompactChange: (enabled) => {
+					this.session.setAutoCompactionEnabled(enabled);
+					this.footer.setAutoCompactEnabled(enabled);
 				},
-				{
-					onAutoCompactChange: (enabled) => {
-						this.session.setAutoCompactionEnabled(enabled);
-						this.footer.setAutoCompactEnabled(enabled);
-					},
-					onShowImagesChange: (enabled) => {
-						this.settingsManager.setShowImages(enabled);
-						for (const child of this.chatContainer.children) {
-							if (child instanceof ToolExecutionComponent) {
-								child.setShowImages(enabled);
-							}
+				onShowImagesChange: (enabled) => {
+					this.settingsManager.setShowImages(enabled);
+					for (const child of this.chatContainer.children) {
+						if (child instanceof ToolExecutionComponent) {
+							child.setShowImages(enabled);
 						}
-					},
-					onImageWidthCellsChange: (width) => {
-						this.settingsManager.setImageWidthCells(width);
-						for (const child of this.chatContainer.children) {
-							if (child instanceof ToolExecutionComponent) {
-								child.setImageWidthCells(width);
-							}
-						}
-					},
-					onAutoResizeImagesChange: (enabled) => {
-						this.settingsManager.setImageAutoResize(enabled);
-					},
-					onBlockImagesChange: (blocked) => {
-						this.settingsManager.setBlockImages(blocked);
-					},
-					onEnableSkillCommandsChange: (enabled) => {
-						this.settingsManager.setEnableSkillCommands(enabled);
-						this.setupAutocompleteProvider();
-					},
-					onSteeringModeChange: (mode) => {
-						this.session.setSteeringMode(mode);
-					},
-					onFollowUpModeChange: (mode) => {
-						this.session.setFollowUpMode(mode);
-					},
-					onTransportChange: (transport) => {
-						this.settingsManager.setTransport(transport);
-						this.session.agent.transport = transport;
-					},
-					onHttpIdleTimeoutMsChange: (timeoutMs) => {
-						this.settingsManager.setHttpIdleTimeoutMs(timeoutMs);
-						configureHttpDispatcher(timeoutMs);
-						this.showStatus(`HTTP idle timeout: ${formatHttpIdleTimeoutMs(timeoutMs)}`);
-					},
-					onCacheWarmingModeChange: (mode) => {
-						this.session.setCacheWarmingMode(mode);
-						this.showStatus(`Cache warming: ${mode}`);
-					},
-					onModelThinkingLevelChange: (provider, modelId, level) => {
-						this.settingsManager.setModelThinkingLevel(provider, modelId, level);
-						// If the override is for the current model, apply it to the session too
-						const current = this.session.model;
-						if (current && current.provider === provider && current.id === modelId) {
-							this.session.setThinkingLevel(level);
-							this.footer.invalidate();
-							this.updateEditorBorderColor();
-						}
-					},
-					onModelThinkingLevelRemove: (provider, modelId) => {
-						this.settingsManager.removeModelThinkingLevel(provider, modelId);
-						// If the override was for the current model, revert to global default
-						const current = this.session.model;
-						if (current && current.provider === provider && current.id === modelId) {
-							const globalDefault = this.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL;
-							this.session.setThinkingLevel(globalDefault);
-							this.footer.invalidate();
-							this.updateEditorBorderColor();
-						}
-					},
-					onThemeChange: (themeSetting) => {
-						this.settingsManager.setTheme(themeSetting);
-						void this.themeController.setThemeSetting(themeSetting);
-					},
-					onThemePreview: (themeName) => this.themeController.preview(themeName),
-					onHideThinkingBlockChange: (hidden) => {
-						this.hideThinkingBlock = hidden;
-						this.settingsManager.setHideThinkingBlock(hidden);
-						this.updateThinkingBlockVisibility();
-					},
-					onMermaidRenderingModeChange: (mode) => {
-						this.settingsManager.setMermaidRenderingMode(mode);
-						this.chatContainer.invalidate();
-						this.ui.requestRender();
-					},
-					onShowCacheMissNoticesChange: (shown) => {
-						this.settingsManager.setShowCacheMissNotices(shown);
-						this.rebuildChatFromMessages();
-					},
-					onCollapseChangelogChange: (collapsed) => {
-						this.settingsManager.setCollapseChangelog(collapsed);
-					},
-					onQuietStartupChange: (enabled) => {
-						this.settingsManager.setQuietStartup(enabled);
-					},
-					onDefaultProjectTrustChange: (defaultProjectTrust) => {
-						this.settingsManager.setDefaultProjectTrust(defaultProjectTrust);
-					},
-					onDoubleEscapeActionChange: (action) => {
-						this.settingsManager.setDoubleEscapeAction(action);
-					},
-					onTreeFilterModeChange: (mode) => {
-						this.settingsManager.setTreeFilterMode(mode);
-					},
-					onShowHardwareCursorChange: (enabled) => {
-						this.settingsManager.setShowHardwareCursor(enabled);
-						this.ui.setShowHardwareCursor(enabled);
-					},
-					onEditorPaddingXChange: (padding) => {
-						this.settingsManager.setEditorPaddingX(padding);
-						this.defaultEditor.setPaddingX(padding);
-						if (this.editor !== this.defaultEditor && this.editor.setPaddingX !== undefined) {
-							this.editor.setPaddingX(padding);
-						}
-					},
-					onOutputPadChange: (padding) => {
-						this.settingsManager.setOutputPad(padding);
-						this.outputPad = padding;
-						if (this.streamingComponent || this.session.isStreaming) {
-							for (const child of this.chatContainer.children) {
-								if (
-									child instanceof AssistantMessageComponent ||
-									child instanceof CustomMessageComponent ||
-									child instanceof UserMessageComponent
-								) {
-									child.setOutputPad(padding);
-									this.chatContainer.markDirty(child);
-								}
-							}
-							if (this.streamingComponent) {
-								this.streamingComponent.setOutputPad(padding);
-							}
-							this.ui.requestRender();
-							return;
-						}
-						this.rebuildChatFromMessages();
-					},
-					onAutocompleteMaxVisibleChange: (maxVisible) => {
-						this.settingsManager.setAutocompleteMaxVisible(maxVisible);
-						this.defaultEditor.setAutocompleteMaxVisible(maxVisible);
-						if (this.editor !== this.defaultEditor && this.editor.setAutocompleteMaxVisible !== undefined) {
-							this.editor.setAutocompleteMaxVisible(maxVisible);
-						}
-					},
-					onClearOnShrinkChange: (enabled) => {
-						this.settingsManager.setClearOnShrink(enabled);
-						this.ui.setClearOnShrink(enabled);
-						if (!enabled && !this.activeStatusIndicator) {
-							this.statusContainer.clear();
-						}
-					},
-					onShowTerminalProgressChange: (enabled) => {
-						this.settingsManager.setShowTerminalProgress(enabled);
-					},
-					onFullscreenExitOutputChange: (output) => {
-						this.settingsManager.setFullscreenExitOutput(output);
-					},
-					onFullscreenScrollbarChange: (mode) => {
-						this.settingsManager.setFullscreenScrollbar(mode);
-						this.applyFullscreenScrollbarSetting();
-					},
-					onFullscreenCopyOnSelectChange: (enabled) => {
-						this.settingsManager.setFullscreenCopyOnSelect(enabled);
-						if (this.renderer instanceof TuiAltScreen) this.renderer.setCopyOnSelect(enabled);
-					},
-					onWarningsChange: (warnings) => {
-						this.settingsManager.setWarnings(warnings);
-					},
-					onCancel: () => {
-						done();
-						this.ui.requestRender();
-					},
+					}
 				},
-			);
-			return { component: selector, focus: selector.getSettingsList() };
-		});
+				onImageWidthCellsChange: (width) => {
+					this.settingsManager.setImageWidthCells(width);
+					for (const child of this.chatContainer.children) {
+						if (child instanceof ToolExecutionComponent) {
+							child.setImageWidthCells(width);
+						}
+					}
+				},
+				onAutoResizeImagesChange: (enabled) => {
+					this.settingsManager.setImageAutoResize(enabled);
+				},
+				onBlockImagesChange: (blocked) => {
+					this.settingsManager.setBlockImages(blocked);
+				},
+				onEnableSkillCommandsChange: (enabled) => {
+					this.settingsManager.setEnableSkillCommands(enabled);
+					this.setupAutocompleteProvider();
+				},
+				onSteeringModeChange: (mode) => {
+					this.session.setSteeringMode(mode);
+				},
+				onFollowUpModeChange: (mode) => {
+					this.session.setFollowUpMode(mode);
+				},
+				onTransportChange: (transport) => {
+					this.settingsManager.setTransport(transport);
+					this.session.agent.transport = transport;
+				},
+				onHttpIdleTimeoutMsChange: (timeoutMs) => {
+					this.settingsManager.setHttpIdleTimeoutMs(timeoutMs);
+					configureHttpDispatcher(timeoutMs);
+					this.showStatus(`HTTP idle timeout: ${formatHttpIdleTimeoutMs(timeoutMs)}`);
+				},
+				onCacheWarmingModeChange: (mode) => {
+					this.session.setCacheWarmingMode(mode);
+					this.showStatus(`Cache warming: ${mode}`);
+				},
+				onModelThinkingLevelChange: (provider, modelId, level) => {
+					this.settingsManager.setModelThinkingLevel(provider, modelId, level);
+					// If the override is for the current model, apply it to the session too
+					const current = this.session.model;
+					if (current && current.provider === provider && current.id === modelId) {
+						this.session.setThinkingLevel(level);
+						this.footer.invalidate();
+						this.updateEditorBorderColor();
+					}
+				},
+				onModelThinkingLevelRemove: (provider, modelId) => {
+					this.settingsManager.removeModelThinkingLevel(provider, modelId);
+					// If the override was for the current model, revert to global default
+					const current = this.session.model;
+					if (current && current.provider === provider && current.id === modelId) {
+						const globalDefault = this.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL;
+						this.session.setThinkingLevel(globalDefault);
+						this.footer.invalidate();
+						this.updateEditorBorderColor();
+					}
+				},
+				onThemeChange: (themeSetting) => {
+					this.settingsManager.setTheme(themeSetting);
+					void this.themeController.setThemeSetting(themeSetting);
+				},
+				onThemePreview: (themeName) => this.themeController.preview(themeName),
+				onHideThinkingBlockChange: (hidden) => {
+					this.hideThinkingBlock = hidden;
+					this.settingsManager.setHideThinkingBlock(hidden);
+					this.updateThinkingBlockVisibility();
+				},
+				onMermaidRenderingModeChange: (mode) => {
+					this.settingsManager.setMermaidRenderingMode(mode);
+					this.chatContainer.invalidate();
+					this.ui.requestRender();
+				},
+				onShowCacheMissNoticesChange: (shown) => {
+					this.settingsManager.setShowCacheMissNotices(shown);
+					this.rebuildChatFromMessages();
+				},
+				onCollapseChangelogChange: (collapsed) => {
+					this.settingsManager.setCollapseChangelog(collapsed);
+				},
+				onQuietStartupChange: (enabled) => {
+					this.settingsManager.setQuietStartup(enabled);
+				},
+				onDefaultProjectTrustChange: (defaultProjectTrust) => {
+					this.settingsManager.setDefaultProjectTrust(defaultProjectTrust);
+				},
+				onDoubleEscapeActionChange: (action) => {
+					this.settingsManager.setDoubleEscapeAction(action);
+				},
+				onTreeFilterModeChange: (mode) => {
+					this.settingsManager.setTreeFilterMode(mode);
+				},
+				onShowHardwareCursorChange: (enabled) => {
+					this.settingsManager.setShowHardwareCursor(enabled);
+					this.ui.setShowHardwareCursor(enabled);
+				},
+				onEditorPaddingXChange: (padding) => {
+					this.settingsManager.setEditorPaddingX(padding);
+					this.defaultEditor.setPaddingX(padding);
+					if (this.editor !== this.defaultEditor && this.editor.setPaddingX !== undefined) {
+						this.editor.setPaddingX(padding);
+					}
+				},
+				onOutputPadChange: (padding) => {
+					this.settingsManager.setOutputPad(padding);
+					this.outputPad = padding;
+					if (this.streamingComponent || this.session.isStreaming) {
+						for (const child of this.chatContainer.children) {
+							if (
+								child instanceof AssistantMessageComponent ||
+								child instanceof CustomMessageComponent ||
+								child instanceof UserMessageComponent
+							) {
+								child.setOutputPad(padding);
+								this.chatContainer.markDirty(child);
+							}
+						}
+						if (this.streamingComponent) {
+							this.streamingComponent.setOutputPad(padding);
+						}
+						this.ui.requestRender();
+						return;
+					}
+					this.rebuildChatFromMessages();
+				},
+				onAutocompleteMaxVisibleChange: (maxVisible) => {
+					this.settingsManager.setAutocompleteMaxVisible(maxVisible);
+					this.defaultEditor.setAutocompleteMaxVisible(maxVisible);
+					if (this.editor !== this.defaultEditor && this.editor.setAutocompleteMaxVisible !== undefined) {
+						this.editor.setAutocompleteMaxVisible(maxVisible);
+					}
+				},
+				onClearOnShrinkChange: (enabled) => {
+					this.settingsManager.setClearOnShrink(enabled);
+					this.ui.setClearOnShrink(enabled);
+					if (!enabled && !this.activeStatusIndicator) {
+						this.statusContainer.clear();
+					}
+				},
+				onShowTerminalProgressChange: (enabled) => {
+					this.settingsManager.setShowTerminalProgress(enabled);
+				},
+				onFullscreenExitOutputChange: (output) => {
+					this.settingsManager.setFullscreenExitOutput(output);
+				},
+				onFullscreenScrollbarChange: (mode) => {
+					this.settingsManager.setFullscreenScrollbar(mode);
+					this.applyFullscreenScrollbarSetting();
+				},
+				onFullscreenCopyOnSelectChange: (enabled) => {
+					this.settingsManager.setFullscreenCopyOnSelect(enabled);
+					if (this.renderer instanceof TuiAltScreen) this.renderer.setCopyOnSelect(enabled);
+				},
+				onWarningsChange: (warnings) => {
+					this.settingsManager.setWarnings(warnings);
+				},
+			},
+			this.extensionDialogClosers,
+		);
 	}
 
 	private handleThinkingCommand(searchTerm?: string): void {
