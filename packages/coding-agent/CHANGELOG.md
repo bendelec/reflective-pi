@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Peer channels moved into the harness core: `send_to_session` tool in all modes, `/channel` builtin (id/status/open/close) with a running-session picker and clipboard copy of the peer id, and a dialog-based accept prompt with timeout/budget inputs. RPC mode gains `peer_channels_changed`/`peer_channel_notice` events and `get_peer_channels`/`list_peer_sessions`/`open_peer_channel`/`close_peer_channel` commands. Wire protocol unchanged; sessions on older binaries interoperate via the retired extension.
+
+### Removed
+
+- `peer-channel` extension superseded by the core implementation (retired locally to `~/.pi/agent/retired-extensions/`).
+
 ## [0.94.0] - 2026-12-28
 
 ### Added

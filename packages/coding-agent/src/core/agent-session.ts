@@ -50,6 +50,7 @@ import {
 	streamSimple,
 } from "@earendil-works/pi-ai/compat";
 import { Type } from "typebox";
+import { getAgentDir } from "../config.ts";
 import { getThemeByName, theme } from "../modes/interactive/theme/theme.ts";
 import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { processImage } from "../utils/image-process.ts";
@@ -117,6 +118,7 @@ import {
 import { MODEL_TIERS, type ModelTier, resolveProfileTier } from "./model-profiles.ts";
 import { ModelRegistry } from "./model-registry.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
+import { createPeerChannelToolDefinitions, PeerChannelService, type PeerIdentity } from "./peer-channels.ts";
 import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
 import {
 	formatHistoricalPreviewSection,
@@ -223,7 +225,9 @@ export type AgentSessionEvent =
 	  }
 	| { type: "summarization_retry_finished" }
 	| { type: "bash_execution_update"; id?: string; delta: string }
-	| { type: "subagents_changed" };
+	| { type: "subagents_changed" }
+	| { type: "peer_channels_changed" }
+	| { type: "peer_channel_notice"; text: string; level: "info" | "warning" | "error" };
 
 /** Listener function for agent session events */
 export type AgentSessionEventListener = (event: AgentSessionEvent) => void;
@@ -407,6 +411,11 @@ export class AgentSession {
 	// Extension system
 	private _extensionRunner!: ExtensionRunner;
 	private _subagentService?: SubagentService;
+	private _peerChannelService?: PeerChannelService;
+	private _peerChannelAcceptHandler?: (
+		from: PeerIdentity,
+		propose: { ttlMinutes: number; budget: number },
+	) => Promise<boolean>;
 	private _turnIndex = 0;
 	private readonly _entryIdsByMessage = new WeakMap<object, string>();
 	private readonly _boundaryDispatchedMessages = new WeakSet<object>();
@@ -1428,6 +1437,8 @@ export class AgentSession {
 		this._eventListeners = [];
 		this._subagentService?.dispose();
 		this._subagentService = undefined;
+		this._peerChannelService?.dispose();
+		this._peerChannelService = undefined;
 		if (this._cacheWarmer) {
 			this._cacheWarmer.onWarmed = undefined;
 			this._cacheWarmer.cancel();
@@ -1588,6 +1599,22 @@ export class AgentSession {
 	/** Core subagent service (undefined in children at max delegation depth). */
 	get subagents(): SubagentService | undefined {
 		return this._subagentService;
+	}
+
+	/** Core peer-channel service (present in every session; channels are per-run). */
+	get peerChannels(): PeerChannelService | undefined {
+		return this._peerChannelService;
+	}
+
+	/**
+	 * Human gate for incoming channel requests. Modes with a frontend install a
+	 * handler (interactive: accept dialog; RPC: confirm request). Without one,
+	 * incoming requests are ignored.
+	 */
+	setPeerChannelAcceptHandler(
+		handler: ((from: PeerIdentity, propose: { ttlMinutes: number; budget: number }) => Promise<boolean>) | undefined,
+	): void {
+		this._peerChannelAcceptHandler = handler;
 	}
 
 	get promptTemplates(): ReadonlyArray<PromptTemplate> {
@@ -4065,6 +4092,32 @@ export class AgentSession {
 			}
 		}
 
+		// Peer channels: human-gated messaging between sessions on this machine.
+		// Transport and policy live in the service; the mode layer supplies the
+		// accept gate and renders notices/status via session events.
+		this._peerChannelService?.dispose();
+		const peerService = new PeerChannelService({
+			sessionId: this.sessionId,
+			cwd: this._cwd,
+			agentDir: getAgentDir(),
+			getSessionName: () => this.sessionManager.getSessionName(),
+			deliverMessage: (message, options) => this.sendCustomMessage(message, options),
+			requestAccept: (from, propose) => this._peerChannelAcceptHandler?.(from, propose) ?? Promise.resolve(false),
+			notify: (text, level) => this._emit({ type: "peer_channel_notice", text, level }),
+			onChannelsChanged: () => this._emit({ type: "peer_channels_changed" }),
+		});
+		this._peerChannelService = peerService;
+		void peerService.start().then((result) => {
+			if (!result.ok && this._peerChannelService === peerService) {
+				this._emit({ type: "peer_channel_notice", text: `peer-channel: ${result.error}`, level: "error" });
+			}
+		});
+		const peerToolNames: string[] = [];
+		for (const definition of createPeerChannelToolDefinitions(peerService)) {
+			this._baseToolDefinitions.set(definition.name, definition);
+			peerToolNames.push(definition.name);
+		}
+
 		const extensionsResult = this._resourceLoader.getExtensions();
 		if (options.flagValues) {
 			for (const [name, value] of options.flagValues) {
@@ -4096,6 +4149,7 @@ export class AgentSession {
 				"prune_context",
 				"summarize_context",
 				...subagentToolNames,
+				...peerToolNames,
 			],
 			includeAllExtensionTools: options.includeAllExtensionTools,
 		});

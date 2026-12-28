@@ -487,10 +487,10 @@ describe("AgentSession compaction characterization", () => {
 			const order: string[] = [];
 			const observedSettings: unknown[] = [];
 			const harness = await createHarness({
-				// The fork's system prompt is larger than upstream's (core subagent tools included); 4,550 keeps
+				// The fork's system prompt is larger than upstream's (core subagent and peer-channel tools included); 4,850 keeps
 				// the same reserveTokens/keepRecentTokens budget while letting the trailing
 				// tool result trigger a threshold (not overflow) compaction. See #9740/#8133.
-				models: [{ id: "faux-1", contextWindow: 4550, maxTokens: 100 }],
+				models: [{ id: "faux-1", contextWindow: 4850, maxTokens: 100 }],
 				settings: {
 					compaction: modelOverride
 						? {
@@ -632,7 +632,7 @@ describe("AgentSession compaction characterization", () => {
 			}),
 		};
 		const harness = await createHarness({
-			models: [{ id: "faux-1", contextWindow: 3400, maxTokens: 100 }],
+			models: [{ id: "faux-1", contextWindow: 3700, maxTokens: 100 }],
 			settings: { compaction: { enabled: true, reserveTokens: 400, keepRecentTokens: 1750 } },
 			tools: [terminatingTool],
 			extensionFactories: [

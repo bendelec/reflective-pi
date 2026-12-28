@@ -90,6 +90,7 @@ describe("regression #3592: no-builtin-tools keeps extension tools enabled", () 
 			"prune_context",
 			"read",
 			"run_async",
+			"send_to_session",
 			"subagent_cancel",
 			"summarize_context",
 			"write",
@@ -100,6 +101,7 @@ describe("regression #3592: no-builtin-tools keeps extension tools enabled", () 
 			"summarize_context",
 			"run_async",
 			"subagent_cancel",
+			"send_to_session",
 			"dynamic_tool",
 		]);
 		expect(session.systemPrompt).toContain("- dynamic_tool: Run dynamic test behavior");
@@ -139,6 +141,7 @@ describe("regression #3592: no-builtin-tools keeps extension tools enabled", () 
 			"summarize_context",
 			"run_async",
 			"subagent_cancel",
+			"send_to_session",
 		]);
 		expect(session.systemPrompt).toContain("- prune_context:");
 		expect(session.systemPrompt).not.toContain("- read:");

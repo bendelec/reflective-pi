@@ -25,6 +25,7 @@ import {
 	waitForRawStdoutBackpressure,
 	writeRawStdout,
 } from "../../core/output-guard.ts";
+import { PEER_DEFAULT_BUDGET, PEER_DEFAULT_TTL_MINUTES } from "../../core/peer-channels.ts";
 import { killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { type Theme, theme } from "../interactive/theme/theme.ts";
 import { toJsonEvent } from "../json-event.ts";
@@ -370,6 +371,23 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 			},
 		});
 
+		// Peer channels: the human gate is a confirm request to the client.
+		session.setPeerChannelAcceptHandler((from, propose) =>
+			createDialogPromise(
+				{ timeout: 120_000 },
+				false,
+				{
+					method: "confirm",
+					title: "Peer channel request",
+					message:
+						`Session "${from.name}" (${from.cwd}) opened a channel to this session.\n\n` +
+						`Accept and open a return channel?\n(${propose.ttlMinutes} min, ${propose.budget} messages each way)`,
+					timeout: 120_000,
+				},
+				(r) => ("cancelled" in r && r.cancelled ? false : "confirmed" in r ? r.confirmed : false),
+			),
+		);
+
 		unsubscribe?.();
 		unsubscribeBackpressure?.();
 		unsubscribe = session.subscribe((event) => {
@@ -693,6 +711,46 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
 
 			case "get_messages": {
 				return success(id, "get_messages", { messages: session.messages });
+			}
+
+			// =================================================================
+			// Peer channels
+			// =================================================================
+
+			case "get_peer_channels": {
+				const service = session.peerChannels;
+				if (!service) return error(id, "get_peer_channels", "Peer channels unavailable");
+				return success(id, "get_peer_channels", { sessionId: service.sessionId, channels: service.list() });
+			}
+
+			case "list_peer_sessions": {
+				const service = session.peerChannels;
+				if (!service) return error(id, "list_peer_sessions", "Peer channels unavailable");
+				return success(id, "list_peer_sessions", { sessions: await service.listLiveSessions() });
+			}
+
+			case "open_peer_channel": {
+				const service = session.peerChannels;
+				if (!service) return error(id, "open_peer_channel", "Peer channels unavailable");
+				if (command.peerId === service.sessionId) {
+					return error(id, "open_peer_channel", "Cannot open a channel to your own session");
+				}
+				const ttlMinutes =
+					typeof command.ttlMinutes === "number" && command.ttlMinutes > 0
+						? command.ttlMinutes
+						: PEER_DEFAULT_TTL_MINUTES;
+				const budget =
+					typeof command.budget === "number" && Number.isInteger(command.budget) && command.budget > 0
+						? command.budget
+						: PEER_DEFAULT_BUDGET;
+				const result = await service.open(command.peerId, ttlMinutes, budget);
+				return success(id, "open_peer_channel", result);
+			}
+
+			case "close_peer_channel": {
+				const service = session.peerChannels;
+				if (!service) return error(id, "close_peer_channel", "Peer channels unavailable");
+				return success(id, "close_peer_channel", { closed: service.close(command.peerId) });
 			}
 
 			// =================================================================

@@ -65,6 +65,7 @@ describe("system prompt updates", () => {
 				"summarize_context",
 				"run_async",
 				"subagent_cancel",
+				"send_to_session",
 			]);
 			expect(getSystemMessageText(head)).toBe(harness.session.systemPrompt);
 		} finally {
@@ -240,6 +241,7 @@ describe("system prompt updates", () => {
 				"summarize_context",
 				"run_async",
 				"subagent_cancel",
+				"send_to_session",
 				"second",
 			]);
 			expect(initial.sections?.tools).toContain("first prompt snippet");
@@ -258,6 +260,7 @@ describe("system prompt updates", () => {
 					{ name: "summarize_context" },
 					{ name: "run_async" },
 					{ name: "subagent_cancel" },
+					{ name: "send_to_session" },
 				],
 				timestamp: expect.any(Number),
 			});
@@ -317,6 +320,7 @@ describe("system prompt updates", () => {
 				{ name: "summarize_context" },
 				{ name: "run_async" },
 				{ name: "subagent_cancel" },
+				{ name: "send_to_session" },
 			]);
 			expect(update?.toolsAdded).toBeUndefined();
 			expect(harness.session.getActiveToolNames()).toEqual(["second"]);

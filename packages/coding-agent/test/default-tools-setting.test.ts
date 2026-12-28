@@ -74,6 +74,7 @@ describe("defaultTools setting", () => {
 			"prune_context",
 			"read",
 			"run_async",
+			"send_to_session",
 			"subagent_cancel",
 			"summarize_context",
 			"write",
@@ -86,6 +87,7 @@ describe("defaultTools setting", () => {
 			"summarize_context",
 			"run_async",
 			"subagent_cancel",
+			"send_to_session",
 		]);
 		expect(session.systemPrompt).toContain("- grep:");
 		expect(session.systemPrompt).not.toContain("- read:");
@@ -105,6 +107,7 @@ describe("defaultTools setting", () => {
 			"summarize_context",
 			"run_async",
 			"subagent_cancel",
+			"send_to_session",
 		]);
 		expect(session.systemPrompt).toContain("- powershell: Execute PowerShell commands");
 		expect(session.systemPrompt).not.toContain("- bash:");
@@ -155,6 +158,7 @@ describe("defaultTools setting", () => {
 			"prune_context",
 			"run_async",
 			"sdk_tool",
+			"send_to_session",
 			"static_tool",
 			"subagent_cancel",
 			"summarize_context",
@@ -178,6 +182,7 @@ describe("defaultTools setting", () => {
 			"summarize_context",
 			"run_async",
 			"subagent_cancel",
+			"send_to_session",
 		]);
 		excludedSession.dispose();
 
@@ -212,6 +217,7 @@ describe("defaultTools setting", () => {
 			"prune_context",
 			"read",
 			"run_async",
+			"send_to_session",
 			"subagent_cancel",
 			"summarize_context",
 			"write",
@@ -223,6 +229,7 @@ describe("defaultTools setting", () => {
 			"summarize_context",
 			"run_async",
 			"subagent_cancel",
+			"send_to_session",
 		]);
 		session.dispose();
 	});

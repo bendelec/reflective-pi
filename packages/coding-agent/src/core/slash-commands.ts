@@ -25,6 +25,11 @@ export const BUILTIN_SLASH_COMMANDS: ReadonlyArray<BuiltinSlashCommand> = [
 	},
 	{ name: "model-profile", description: "Activate or edit model profiles", argumentHint: "<name>" },
 	{ name: "subagents", description: "Manage async subagents (attach live view, cancel, results)" },
+	{
+		name: "channel",
+		description: "Peer channels to other sessions",
+		argumentHint: "[id|status|open [peer-id] [--ttl min] [--budget n]|close [peer-id]]",
+	},
 	{ name: "tree", description: "Navigate session tree (switch branches)" },
 	{ name: "thinking", description: "Set thinking level", argumentHint: "<level>" },
 	{ name: "scoped-models", description: "Enable/disable models for Ctrl+P cycling" },

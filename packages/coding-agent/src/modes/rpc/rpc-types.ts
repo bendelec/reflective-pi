@@ -11,6 +11,7 @@ import type { SessionStats } from "../../core/agent-session.ts";
 import type { BashResult } from "../../core/bash-executor.ts";
 import type { CompactionResult } from "../../core/compaction/index.ts";
 import type { DialogSpec, DialogValues, MenuSpec } from "../../core/extensions/ui-spec.ts";
+import type { PeerChannel, PeerLiveSession, PeerOpenResult } from "../../core/peer-channels.ts";
 import type { SessionEntry, SessionTreeNode } from "../../core/session-manager.ts";
 import type { SourceInfo } from "../../core/source-info.ts";
 
@@ -70,6 +71,12 @@ export type RpcCommand =
 
 	// Messages
 	| { id?: string; type: "get_messages" }
+
+	// Peer channels
+	| { id?: string; type: "get_peer_channels" }
+	| { id?: string; type: "list_peer_sessions" }
+	| { id?: string; type: "open_peer_channel"; peerId: string; ttlMinutes?: number; budget?: number }
+	| { id?: string; type: "close_peer_channel"; peerId?: string }
 
 	// Commands (available for invocation via prompt)
 	| { id?: string; type: "get_commands" };
@@ -226,6 +233,24 @@ export type RpcResponse =
 
 	// Messages
 	| { id?: string; type: "response"; command: "get_messages"; success: true; data: { messages: AgentMessage[] } }
+
+	// Peer channels
+	| {
+			id?: string;
+			type: "response";
+			command: "get_peer_channels";
+			success: true;
+			data: { sessionId: string; channels: PeerChannel[] };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "list_peer_sessions";
+			success: true;
+			data: { sessions: PeerLiveSession[] };
+	  }
+	| { id?: string; type: "response"; command: "open_peer_channel"; success: true; data: PeerOpenResult }
+	| { id?: string; type: "response"; command: "close_peer_channel"; success: true; data: { closed: boolean } }
 
 	// Commands
 	| {

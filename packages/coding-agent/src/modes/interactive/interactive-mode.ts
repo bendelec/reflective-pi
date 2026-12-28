@@ -103,6 +103,7 @@ import {
 } from "../../core/model-resolver.ts";
 import { CredentialSynchronizationError } from "../../core/model-runtime.ts";
 import { DefaultPackageManager } from "../../core/package-manager.ts";
+import { PEER_DEFAULT_BUDGET, PEER_DEFAULT_TTL_MINUTES } from "../../core/peer-channels.ts";
 import { groupPruneBlocks } from "../../core/prune.ts";
 import type { ResourceDiagnostic } from "../../core/resource-loader.ts";
 import { formatMissingSessionCwdPrompt, MissingSessionCwdError } from "../../core/session-cwd.ts";
@@ -730,6 +731,29 @@ export class InteractiveMode {
 					(profileName) => profileName,
 					(profileName) => ({ value: profileName, label: profileName }),
 				);
+			};
+		}
+
+		const channelCommand = slashCommands.find((command) => command.name === "channel");
+		if (channelCommand) {
+			channelCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null => {
+				const parts = prefix.split(/\s+/);
+				if (parts.length <= 1) {
+					return ["id", "status", "open", "close"]
+						.filter((sub) => sub.startsWith(parts[0] ?? ""))
+						.map((sub) => ({ value: sub, label: sub }));
+				}
+				if (parts[0] === "close") {
+					const idPrefix = parts[1] ?? "";
+					return (this.session.peerChannels?.list() ?? [])
+						.filter((channel) => channel.peerId.startsWith(idPrefix))
+						.map((channel) => ({
+							value: `close ${channel.peerId}`,
+							label: channel.peerId,
+							description: channel.peerName,
+						}));
+				}
+				return null;
 			};
 		}
 
@@ -1929,6 +1953,26 @@ export class InteractiveMode {
 		setRegisteredThemes(this.session.resourceLoader.getThemes().themes);
 		this.setupAutocompleteProvider();
 
+		// Peer channels: the human gate for incoming channel requests.
+		this.session.setPeerChannelAcceptHandler(async (from, propose) => {
+			const values = await showSpecDialog(
+				this.ui,
+				{
+					title: "Peer channel request",
+					message:
+						`Session "${from.name}" (${from.cwd})\nopened a channel to this session.\n\n` +
+						`Accept and open a return channel?\n(${propose.ttlMinutes} min, ${propose.budget} messages each way)`,
+					fields: [],
+					okLabel: "Accept",
+					cancelLabel: "Decline",
+				},
+				{ timeout: 120_000 },
+				this.extensionDialogClosers,
+			);
+			return values !== undefined;
+		});
+		this.setExtensionStatus("peer-channel", this.session.peerChannels?.statusLabel());
+
 		const extensionRunner = this.session.extensionRunner;
 		this.setupExtensionShortcuts(extensionRunner);
 		this.showLoadedResources({ force: false, showDiagnosticsWhenQuiet: true });
@@ -3021,6 +3065,12 @@ export class InteractiveMode {
 				await this.handleSubagentsCommand();
 				return;
 			}
+			if (text === "/channel" || text.startsWith("/channel ")) {
+				const args = text.startsWith("/channel ") ? text.slice("/channel".length).trim() : "";
+				this.editor.setText("");
+				await this.handleChannelCommand(args);
+				return;
+			}
 			if (text === "/thinking" || text.startsWith("/thinking ")) {
 				const searchTerm = text.startsWith("/thinking ") ? text.slice(10).trim() : undefined;
 				this.editor.setText("");
@@ -3303,6 +3353,16 @@ export class InteractiveMode {
 				this.setExtensionStatus("subagents", this.session.subagents?.statusLabel());
 				this.footer.invalidate();
 				this.ui.requestRender();
+				break;
+
+			case "peer_channels_changed":
+				this.setExtensionStatus("peer-channel", this.session.peerChannels?.statusLabel());
+				this.footer.invalidate();
+				this.ui.requestRender();
+				break;
+
+			case "peer_channel_notice":
+				this.showExtensionNotify(event.text, event.level);
 				break;
 
 			case "message_start":
@@ -5125,6 +5185,116 @@ export class InteractiveMode {
 			}
 			// Reopen the menu with fresh job state after each action.
 		}
+	}
+
+	/** Peer channel management: /channel [id|status|open [peer-id] [--ttl min] [--budget n]|close [peer-id]]. */
+	private async handleChannelCommand(args: string): Promise<void> {
+		const service = this.session.peerChannels;
+		if (!service) {
+			this.showError("Peer channels are not available in this session.");
+			return;
+		}
+		const tokens = args.trim().split(/\s+/).filter(Boolean);
+		const sub = tokens[0] ?? "status";
+
+		if (sub === "id") {
+			this.showStatus(`Session id: ${service.sessionId}`);
+			return;
+		}
+		if (sub === "status") {
+			this.showStatus(service.statusText());
+			return;
+		}
+		if (sub === "close") {
+			const peerId = tokens[1];
+			if (peerId) {
+				if (service.close(peerId)) this.showStatus(`Channel to ${peerId} closed`);
+				else this.showWarning(`No open channel to ${peerId}`);
+			} else {
+				service.close();
+				this.showStatus("All channels closed");
+			}
+			return;
+		}
+		if (sub === "open") {
+			let peerId = tokens[1];
+			let optionStart = 2;
+			if (!peerId) {
+				const sessions = await service.listLiveSessions();
+				if (sessions.length === 0) {
+					this.showWarning("No other running rxpi sessions found.");
+					return;
+				}
+				const chosen = await showSpecMenu(
+					this.ui,
+					{
+						title: "Open channel to session",
+						filterable: true,
+						items: sessions.map((session) => {
+							const active = service.list().some((channel) => channel.peerId === session.id);
+							return {
+								value: session.id,
+								label: session.name ?? session.id.slice(0, 8),
+								description: `${session.cwd ?? "unknown cwd"}  (${session.id.slice(0, 8)}…)${active ? "  channel open" : ""}`,
+							};
+						}),
+					},
+					undefined,
+					this.extensionDialogClosers,
+				);
+				if (!chosen) return;
+				peerId = chosen;
+				optionStart = 1;
+			}
+			if (!/^[A-Za-z0-9_-]{1,128}$/.test(peerId)) {
+				this.showWarning("Usage: /channel open [peer-id] [--ttl <minutes>] [--budget <n>]");
+				return;
+			}
+			if (peerId === service.sessionId) {
+				this.showWarning("Cannot open a channel to your own session");
+				return;
+			}
+			let ttlMinutes = PEER_DEFAULT_TTL_MINUTES;
+			let budget = PEER_DEFAULT_BUDGET;
+			for (let i = optionStart; i < tokens.length; i++) {
+				const value = Number(tokens[i + 1]);
+				if (tokens[i] === "--ttl" && Number.isFinite(value) && value > 0) {
+					ttlMinutes = value;
+					i++;
+				} else if (tokens[i] === "--budget" && Number.isInteger(value) && value > 0) {
+					budget = value;
+					i++;
+				} else {
+					this.showWarning(`Unknown option: ${tokens[i]}`);
+					return;
+				}
+			}
+			const result = await service.open(peerId, ttlMinutes, budget);
+			if (result.ok) {
+				this.showStatus(
+					`Channel ${result.rearmed ? "re-armed" : "open"} to ${result.name} (${result.cwd}). ` +
+						`Peer session id: ${peerId}. Budget ${budget} messages, expires in ${ttlMinutes} min.`,
+				);
+				try {
+					await copyToClipboard(peerId);
+					this.showStatus(`Peer session id copied to clipboard: ${peerId}`);
+				} catch {
+					this.showWarning(`Clipboard unavailable; peer session id: ${peerId}`);
+				}
+				if (!result.peerOpen) {
+					this.showWarning(
+						"Peer has NOT opened a channel to you yet (status line shows → until they accept). They were asked to accept; if they decline or " +
+							`miss the dialog, they must run: /channel open ${service.sessionId}`,
+					);
+				}
+			} else {
+				this.showWarning(
+					`Channel stored, but peer not reachable (${result.error}). The peer session must be running rxpi.`,
+				);
+			}
+			return;
+		}
+		this.showWarning(`Unknown subcommand: ${sub}. Use id, status, open, or close.`);
 	}
 
 	private async findExactModelMatch(searchTerm: string): Promise<Model<any> | undefined> {
