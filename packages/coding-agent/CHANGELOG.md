@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.90.1] - 2026-12-08
+
 ### Changed
 
 - `/settings` now opens as an overlay dialog on the standard dialog stack instead of replacing the editor: it stacks with other dialogs, keeps the editor intact, and restores focus on close. Search, value cycling, submenus (theme preview, warnings, per-model thinking), and mouse support are unchanged; changes still apply immediately.
