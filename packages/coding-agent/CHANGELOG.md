@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.93.0] - 2026-12-28
+
 ### Added
 
 - Extension UI: `ctx.ui.copyToClipboard(text)` copies text to the system clipboard (same mechanism as editor copy). In RPC mode the request is forwarded to the client as a `copyToClipboard` extension UI request; print mode is a no-op.
