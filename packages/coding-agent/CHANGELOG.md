@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- `/model-profile` without an argument opens a profile editor dialog: list profiles (active marked), create, edit, rename, delete (with confirmation), and activate. Tier fields are filterable model dropdowns; renaming the active profile keeps it active under the new name. Profiles persist to user settings.
+- Dialog select fields support `filterable`: a type-to-filter input in the open dropdown, fuzzy-matching options by value or label (same matching as `/model`). Exposed as `filterable` on select field specs for `ctx.ui.dialog()`.
+
+### Fixed
+
+- Model profiles created or edited in the profile editor are persisted to user settings (the setter missed the modified-field marking, so profiles were lost on restart).
+- Up/Down arrow keys now move focus in all dialogs (forms, confirmations, button rows), not only inside lists and open dropdowns.
+
 ## [0.90.1] - 2026-12-08
 
 ### Changed

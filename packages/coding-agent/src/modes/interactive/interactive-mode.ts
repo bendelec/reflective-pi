@@ -90,6 +90,7 @@ import type {
 	UserBashEventResult,
 	WorkingIndicatorOptions,
 } from "../../core/extensions/index.ts";
+import type { DialogSelectOption } from "../../core/extensions/types.ts";
 import { FooterDataProvider, type ReadonlyFooterDataProvider } from "../../core/footer-data-provider.ts";
 import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../core/http-dispatcher.ts";
 import { type AppKeybinding, KeybindingsManager } from "../../core/keybindings.ts";
@@ -153,6 +154,7 @@ import {
 	formatAuthSelectorProviderType,
 	OAuthSelectorComponent,
 } from "./components/oauth-selector.ts";
+import { showProfileEditor } from "./components/profile-editor.ts";
 import { PruneSelectorComponent } from "./components/prune-selector.ts";
 import { ScopedModelsSelectorComponent } from "./components/scoped-models-selector.ts";
 import { SessionSelectorComponent } from "./components/session-selector.ts";
@@ -4928,12 +4930,30 @@ export class InteractiveMode {
 
 	private async handleModelProfileCommand(profileName?: string): Promise<void> {
 		if (!profileName) {
-			const active = this.session.activeModelProfile;
-			const profiles = this.session.getModelProfileNames();
-			const activeMessage = active ? `Active model profile: ${active}` : "No active model profile";
-			const availableMessage =
-				profiles.length > 0 ? `Available model profiles: ${profiles.join(", ")}` : "No model profiles available";
-			this.showStatus(`${activeMessage}\n${availableMessage}`);
+			await showProfileEditor(this.ui, {
+				getProfiles: () => this.settingsManager.getModelProfiles(),
+				getActiveProfile: () => this.session.activeModelProfile,
+				getModelOptions: () => {
+					const models =
+						this.session.scopedModels.length > 0
+							? this.session.scopedModels.map((scoped) => scoped.model)
+							: [...this.session.modelRuntime.getAvailableSnapshot()];
+					const references = new Map<string, DialogSelectOption>();
+					for (const model of models) {
+						const reference = `${model.provider}/${model.id}`;
+						references.set(reference, { value: reference, label: reference });
+					}
+					return [...references.values()].sort((a, b) => a.value.localeCompare(b.value));
+				},
+				saveProfiles: (profiles) => this.settingsManager.setModelProfiles(profiles),
+				activateProfile: async (name) => {
+					const model = await this.session.setModelProfile(name);
+					this.refreshSelectedModel(model);
+					this.showStatus(`Model profile: ${name} (${model.id})`);
+				},
+				showStatus: (message) => this.showStatus(message),
+				showError: (message) => this.showError(message),
+			});
 			return;
 		}
 

@@ -636,4 +636,39 @@ describe("SettingsManager", () => {
 			expect(manager.getShellPath()).toBe(homedir());
 		});
 	});
+
+	describe("model profile persistence", () => {
+		it("persists profiles written via setModelProfiles across reload", async () => {
+			const settingsPath = join(agentDir, "settings.json");
+			writeFileSync(settingsPath, JSON.stringify({ theme: "dark" }));
+			const manager = SettingsManager.create(projectDir, agentDir);
+
+			const profile = { high: "p/a", mid: "p/b", low: "p/c" };
+			manager.setModelProfiles({ test: profile });
+			await manager.flush();
+
+			const saved = JSON.parse(readFileSync(settingsPath, "utf-8"));
+			expect(saved.modelProfiles).toEqual({ test: profile });
+			expect(saved.theme).toBe("dark");
+
+			const reloaded = SettingsManager.create(projectDir, agentDir);
+			expect(reloaded.getModelProfiles()).toEqual({ test: profile });
+		});
+
+		it("removes the modelProfiles key when the last profile is deleted", async () => {
+			const settingsPath = join(agentDir, "settings.json");
+			writeFileSync(
+				settingsPath,
+				JSON.stringify({ modelProfiles: { gone: { high: "p/a", mid: "p/a", low: "p/a" } } }),
+			);
+			const manager = SettingsManager.create(projectDir, agentDir);
+
+			manager.setModelProfiles({});
+			await manager.flush();
+
+			const saved = JSON.parse(readFileSync(settingsPath, "utf-8"));
+			expect(saved.modelProfiles).toBeUndefined();
+			expect(SettingsManager.create(projectDir, agentDir).getModelProfiles()).toEqual({});
+		});
+	});
 });

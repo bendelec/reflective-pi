@@ -1,3 +1,4 @@
+import { fuzzyFilter } from "../fuzzy.ts";
 import { getKeybindings } from "../keybindings.ts";
 import type { Component, TuiMouseEvent, TuiMouseEventResult } from "../tui.ts";
 import { truncateToWidth, visibleWidth } from "../utils.ts";
@@ -59,7 +60,17 @@ export class SelectList implements Component {
 	}
 
 	setFilter(filter: string): void {
-		this.filteredItems = this.items.filter((item) => item.value.toLowerCase().startsWith(filter.toLowerCase()));
+		// Fuzzy match on label or value (same matching as /model); keep the better rank of the two.
+		const labelMatches = fuzzyFilter(this.items, filter, (item) => item.label);
+		const valueMatches = fuzzyFilter(this.items, filter, (item) => item.value);
+		const rank = new Map<SelectItem, number>();
+		labelMatches.forEach((item, index) => {
+			rank.set(item, index);
+		});
+		valueMatches.forEach((item, index) => {
+			rank.set(item, Math.min(rank.get(item) ?? index, index));
+		});
+		this.filteredItems = [...rank.keys()].sort((a, b) => rank.get(a)! - rank.get(b)!);
 		// Reset selection when filter changes
 		this.selectedIndex = 0;
 	}

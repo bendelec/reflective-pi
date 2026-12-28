@@ -53,6 +53,7 @@ function buildField(spec: DialogFieldSpec, theme: DialogTheme): DialogField {
 		return new SelectField(spec.label, spec.options, theme, {
 			value: spec.value,
 			maxVisible: spec.maxVisible,
+			filterable: spec.filterable,
 			validate: (value) => (spec.required && value.length === 0 ? "Required" : undefined),
 		});
 	}
@@ -177,6 +178,10 @@ class MenuField implements DialogField {
 
 	getValue(): DialogFieldValue {
 		return this.list.getSelectedItem()?.value ?? this.value;
+	}
+
+	handlesVerticalNavigation(): boolean {
+		return true;
 	}
 
 	validate(): string | undefined {

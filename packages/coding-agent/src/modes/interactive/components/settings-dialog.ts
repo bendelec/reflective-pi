@@ -37,6 +37,10 @@ class SettingsListField implements DialogField {
 		return "";
 	}
 
+	handlesVerticalNavigation(): boolean {
+		return true;
+	}
+
 	validate(): string | undefined {
 		return undefined;
 	}

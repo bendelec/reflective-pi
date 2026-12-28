@@ -513,6 +513,12 @@ export class SettingsManager {
 		return profiles && typeof profiles === "object" && !Array.isArray(profiles) ? structuredClone(profiles) : {};
 	}
 
+	setModelProfiles(profiles: Record<string, ModelProfile>): void {
+		this.globalSettings.modelProfiles = Object.keys(profiles).length > 0 ? structuredClone(profiles) : undefined;
+		this.markModified("modelProfiles");
+		this.save();
+	}
+
 	getGlobalSettings(): Settings {
 		return structuredClone(this.globalSettings);
 	}

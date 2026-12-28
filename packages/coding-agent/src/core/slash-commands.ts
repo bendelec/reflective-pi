@@ -23,7 +23,7 @@ export const BUILTIN_SLASH_COMMANDS: ReadonlyArray<BuiltinSlashCommand> = [
 		description: "Select model or model tier (opens selector UI)",
 		argumentHint: "<high|mid|low|provider/model>",
 	},
-	{ name: "model-profile", description: "Activate or list model profiles", argumentHint: "<name>" },
+	{ name: "model-profile", description: "Activate or edit model profiles", argumentHint: "<name>" },
 	{ name: "tree", description: "Navigate session tree (switch branches)" },
 	{ name: "thinking", description: "Set thinking level", argumentHint: "<level>" },
 	{ name: "scoped-models", description: "Enable/disable models for Ctrl+P cycling" },

@@ -46,6 +46,8 @@ export type DialogFieldSpec =
 			required?: boolean;
 			/** Maximum visible rows in the open dropdown. */
 			maxVisible?: number;
+			/** Show a filter input in the open dropdown; typing fuzzy-matches options by value or label. */
+			filterable?: boolean;
 	  }
 	| {
 			type: "toggle";
@@ -71,7 +73,7 @@ export interface MenuSpec {
 	items: DialogSelectOption[];
 	/** Maximum visible rows before the list scrolls. */
 	maxVisible?: number;
-	/** Show a filter input line; typing narrows the list by value prefix. */
+	/** Show a filter input line; typing fuzzy-matches items by value or label. */
 	filterable?: boolean;
 }
 

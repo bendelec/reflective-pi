@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `SelectField` supports a `filterable` option: a filter input above the open dropdown narrows options by typing; the filter resets on reopen.
+
+### Changed
+
+- `SelectList.setFilter` now fuzzy-matches value or label (same matching as `/model`; previously value prefix only). Applies to all menus and filterable select fields.
+- Dialogs: Up/Down move focus between fields and buttons when the focused field does not consume them (open dropdowns and lists keep their own navigation). Fields opt in via `DialogField.handlesVerticalNavigation()`.
+
 ## [0.87.1] - 2026-09-22
 
 ## [0.87.0] - 2026-09-21

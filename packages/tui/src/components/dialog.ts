@@ -44,6 +44,8 @@ export interface DialogField extends Component, Focusable {
 	setError(error: string | undefined): void;
 	/** Collapse any expanded state (e.g. an open dropdown) when focus leaves. */
 	collapse?(): void;
+	/** True when the field consumes up/down itself (e.g. an open list); otherwise the dialog moves focus. */
+	handlesVerticalNavigation?(): boolean;
 	/** Ask the dialog to submit (e.g. Enter in a text field). */
 	onSubmitRequest?: () => void;
 	/** Ask the dialog to cancel (e.g. Escape in a field). */
@@ -137,6 +139,8 @@ export class TextField implements DialogField {
 export interface SelectFieldOptions {
 	value?: string;
 	maxVisible?: number;
+	/** Show a filter input above the open list; typing fuzzy-matches options by value or label. */
+	filterable?: boolean;
 	validate?: (value: string) => string | undefined;
 }
 
@@ -150,6 +154,7 @@ export class SelectField implements DialogField {
 	private readonly theme: DialogTheme;
 	private readonly items: SelectItem[];
 	private readonly list: SelectList;
+	private readonly filterInput: Input | undefined;
 	private readonly validateFn: ((value: string) => string | undefined) | undefined;
 	private value: string;
 	private open = false;
@@ -174,6 +179,7 @@ export class SelectField implements DialogField {
 		this.list.onCancel = () => {
 			this.open = false;
 		};
+		this.filterInput = options.filterable ? new Input({ prompt: "> " }) : undefined;
 		this.syncListSelection();
 	}
 
@@ -193,8 +199,19 @@ export class SelectField implements DialogField {
 		this.open = false;
 	}
 
+	handlesVerticalNavigation(): boolean {
+		return this.open;
+	}
+
 	isOpen(): boolean {
 		return this.open;
+	}
+
+	private openList(): void {
+		this.open = true;
+		this.filterInput?.setValue("");
+		this.list.setFilter("");
+		this.syncListSelection();
 	}
 
 	private syncListSelection(): void {
@@ -217,13 +234,29 @@ export class SelectField implements DialogField {
 
 	handleInput(data: string): void {
 		if (this.open) {
+			if (this.filterInput) {
+				const kb = getKeybindings();
+				if (
+					kb.matches(data, "tui.select.up") ||
+					kb.matches(data, "tui.select.down") ||
+					kb.matches(data, "tui.select.pageUp") ||
+					kb.matches(data, "tui.select.pageDown") ||
+					kb.matches(data, "tui.select.confirm") ||
+					kb.matches(data, "tui.select.cancel")
+				) {
+					this.list.handleInput(data);
+					return;
+				}
+				this.filterInput.handleInput(data);
+				this.list.setFilter(this.filterInput.getValue());
+				return;
+			}
 			this.list.handleInput(data);
 			return;
 		}
 		const kb = getKeybindings();
 		if (kb.matches(data, "tui.select.confirm") || kb.matches(data, "tui.dialog.toggle")) {
-			this.open = true;
-			this.syncListSelection();
+			this.openList();
 		} else if (kb.matches(data, "tui.editor.cursorLeft")) {
 			this.cycle(-1);
 		} else if (kb.matches(data, "tui.editor.cursorRight")) {
@@ -235,19 +268,24 @@ export class SelectField implements DialogField {
 
 	handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
 		if (event.button !== "left") return undefined;
-		if (event.type === "wheel" && this.open && event.y >= 2) {
-			return this.list.handleMouse({ ...event, y: event.y - 2 });
+		// Rows: 0 label, 1 value, then optional filter line, then the open list.
+		const listOffset = this.filterInput ? 3 : 2;
+		if (event.type === "wheel" && this.open && event.y >= listOffset) {
+			return this.list.handleMouse({ ...event, y: event.y - listOffset });
 		}
 		if (event.type !== "press" && event.type !== "click") return undefined;
 		if (event.y === 1 && event.type === "click") {
-			this.open = !this.open;
-			if (this.open) this.syncListSelection();
+			if (this.open) this.open = false;
+			else this.openList();
 			return { handled: true, focus: true };
 		}
-		if (this.open && event.y >= 2) {
+		if (this.open && this.filterInput && event.y === 2) {
+			return { handled: true, focus: true };
+		}
+		if (this.open && event.y >= listOffset) {
 			const listHeight = this.list.render(event.width).length;
-			if (event.y - 2 < listHeight) {
-				this.list.handleMouse({ ...event, y: event.y - 2 });
+			if (event.y - listOffset < listHeight) {
+				this.list.handleMouse({ ...event, y: event.y - listOffset });
 				return { handled: true, focus: true };
 			}
 		}
@@ -256,6 +294,7 @@ export class SelectField implements DialogField {
 
 	invalidate(): void {
 		this.list.invalidate();
+		this.filterInput?.invalidate();
 	}
 
 	render(width: number): string[] {
@@ -263,7 +302,10 @@ export class SelectField implements DialogField {
 		const marker = this.open ? "▴" : "▾";
 		const valueLine = truncateToWidth(this.theme.value(`  ${this.currentLabel()} ${marker}`), width, "");
 		const lines = [truncateToWidth(label, width, ""), valueLine];
-		if (this.open) lines.push(...this.list.render(width));
+		if (this.open) {
+			if (this.filterInput) lines.push(...this.filterInput.render(width));
+			lines.push(...this.list.render(width));
+		}
 		if (this.error) lines.push(truncateToWidth(this.theme.error(`  ${this.error}`), width, ""));
 		return lines;
 	}
@@ -370,6 +412,7 @@ type DialogMouseLayout = {
 /**
  * Bordered modal dialog. Show it with `tui.showOverlay(dialog, { width, ... })`.
  * Tab/Shift+Tab cycle fields and buttons, Enter activates, Escape cancels.
+ * Up/Down also move focus unless the focused field consumes them (open lists).
  * Validation runs on submit; the first invalid field is focused and shows its
  * error message. Tall content scrolls to keep the focused field visible.
  */
@@ -472,8 +515,14 @@ export class Dialog implements Component, Focusable {
 			this.moveFocus(-1);
 			return;
 		}
-		this.updateFieldFocus();
 		const entry = this.fields[this.focusIndex];
+		const up = kb.matches(data, "tui.select.up");
+		const down = kb.matches(data, "tui.select.down");
+		if ((up || down) && !(entry?.field.handlesVerticalNavigation?.() ?? false)) {
+			this.moveFocus(up ? -1 : 1);
+			return;
+		}
+		this.updateFieldFocus();
 		if (entry) {
 			entry.field.handleInput?.(data);
 			return;

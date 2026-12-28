@@ -235,6 +235,101 @@ describe("Dialog", () => {
 		assert.strictEqual(cancelled, true);
 	});
 
+	it("filterable select field narrows the open list by typing", () => {
+		const select = new SelectField(
+			"Model",
+			[
+				{ value: "p/alpha", label: "Alpha" },
+				{ value: "p/beta", label: "Beta" },
+			],
+			theme,
+			{ filterable: true },
+		);
+		const dialog = new Dialog({ title: "T", fields: [{ id: "m", field: select }], theme });
+		dialog.focused = true;
+		dialog.handleInput(ENTER); // open
+		assert.strictEqual(select.isOpen(), true);
+		dialog.handleInput("b");
+		dialog.handleInput("e"); // filter matches label "Beta"
+		dialog.handleInput(ENTER); // select the only match
+		assert.strictEqual(select.getValue(), "p/beta");
+		assert.strictEqual(select.isOpen(), false);
+		// Reopening resets the filter and shows all options again.
+		dialog.handleInput(ENTER);
+		const rendered = select.render(40).join("\n");
+		assert.ok(rendered.includes("Alpha"));
+		assert.ok(rendered.includes("Beta"));
+		// A filter with no matches leaves the value unchanged on confirm.
+		dialog.handleInput("z");
+		dialog.handleInput(ENTER);
+		assert.strictEqual(select.getValue(), "p/beta");
+	});
+
+	it("filterable select field matches substrings of the full provider/model reference", () => {
+		const select = new SelectField(
+			"Model",
+			[
+				{ value: "venice/muse-wonder", label: "venice/muse-wonder" },
+				{ value: "venice/spark-open", label: "venice/spark-open" },
+				{ value: "p/alpha", label: "p/alpha" },
+			],
+			theme,
+			{ filterable: true },
+		);
+		const dialog = new Dialog({ title: "T", fields: [{ id: "m", field: select }], theme });
+		dialog.focused = true;
+		dialog.handleInput(ENTER); // open
+		for (const ch of "muse") dialog.handleInput(ch);
+		const rendered = select.render(60).join("\n");
+		assert.ok(rendered.includes("venice/muse-wonder"));
+		assert.ok(!rendered.includes("spark-open"));
+		dialog.handleInput(ENTER);
+		assert.strictEqual(select.getValue(), "venice/muse-wonder");
+	});
+
+	it("arrow keys move focus between fields and buttons unless a field consumes them", () => {
+		const text = new TextField("Name", theme);
+		const select = new SelectField(
+			"Tier",
+			[
+				{ value: "a", label: "A" },
+				{ value: "b", label: "B" },
+			],
+			theme,
+		);
+		const dialog = new Dialog({
+			title: "T",
+			fields: [
+				{ id: "name", field: text },
+				{ id: "tier", field: select },
+			],
+			theme,
+		});
+		dialog.focused = true;
+		dialog.handleInput(""); // initialize field focus
+		assert.strictEqual(text.focused, true);
+
+		dialog.handleInput(DOWN); // text -> select
+		assert.strictEqual(select.focused, true);
+		dialog.handleInput(DOWN); // select -> OK button
+		assert.strictEqual(text.focused, false);
+		assert.strictEqual(select.focused, false);
+		dialog.handleInput("\x1b[A"); // up -> select again
+		assert.strictEqual(select.focused, true);
+
+		// While the dropdown is open, down navigates the list instead of moving focus.
+		dialog.handleInput(ENTER); // open
+		dialog.handleInput(DOWN);
+		assert.strictEqual(select.isOpen(), true);
+		assert.strictEqual(select.focused, true);
+		dialog.handleInput(ENTER); // pick "b", closes
+		assert.strictEqual(select.getValue(), "b");
+		assert.strictEqual(select.isOpen(), false);
+
+		dialog.handleInput("\x1b[A"); // closed select -> up moves focus to text
+		assert.strictEqual(text.focused, true);
+	});
+
 	it("select field cycles with left/right while closed", () => {
 		const select = new SelectField(
 			"Tier",
