@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.94.0] - 2026-12-28
+
 ### Added
 
 - Core subagents: `run_async` runs a prompt template in a background child process with its own model binding (frontmatter `model`, `tier`, `thinking`, and sampling fields); results arrive automatically as a later turn. `subagent_cancel` withdraws queued or running jobs. `/subagents` opens a management menu with a read-only live attach view. Admission queues instead of rejecting: a global cap (`subagents.maxParallel`, default 2) plus optional per-tier caps (`subagents.maxParallelPerTier`) gate running jobs, both overridable per model profile; spawn results and periodic status messages report occupancy, waiting reason, and queue position. Delegation depth stays capped at 2.
