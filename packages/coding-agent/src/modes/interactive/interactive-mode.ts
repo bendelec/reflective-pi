@@ -113,6 +113,7 @@ import {
 	type UsageEntry,
 } from "../../core/session-manager.ts";
 import type { FullscreenExitOutput } from "../../core/settings-manager.ts";
+import { type Settings, SettingsManager } from "../../core/settings-manager.ts";
 import { BUILTIN_SLASH_COMMANDS } from "../../core/slash-commands.ts";
 import type { SourceInfo } from "../../core/source-info.ts";
 import { withBuiltInRenderers } from "../../core/tools/renderers/index.ts";
@@ -158,7 +159,9 @@ import { showProfileEditor } from "./components/profile-editor.ts";
 import { PruneSelectorComponent } from "./components/prune-selector.ts";
 import { ScopedModelsSelectorComponent } from "./components/scoped-models-selector.ts";
 import { SessionSelectorComponent } from "./components/session-selector.ts";
-import { showSettingsDialog } from "./components/settings-dialog.ts";
+import { showSettingsDialog, showSettingsListDialog } from "./components/settings-dialog.ts";
+import { createProfileOverridesList } from "./components/settings-overrides.ts";
+import type { SettingsConfig } from "./components/settings-selector.ts";
 import { SkillInvocationMessageComponent } from "./components/skill-invocation-message.ts";
 import {
 	BranchSummaryStatusIndicator,
@@ -4621,51 +4624,9 @@ export class InteractiveMode {
 	}
 
 	private showSettingsSelector(): void {
-		const defaultProvider = this.settingsManager.getDefaultProvider();
-		const defaultModelId = this.settingsManager.getDefaultModel();
-		const defaultModel = defaultProvider && defaultModelId ? `${defaultProvider}/${defaultModelId}` : "not set";
 		void showSettingsDialog(
 			this.ui,
-			{
-				autoCompact: this.session.autoCompactionEnabled,
-				defaultModel,
-				currentModel: this.session.model,
-				availableDefaultModels: this.session.modelRuntime.getAvailableSnapshot(),
-				showImages: this.settingsManager.getShowImages(),
-				imageWidthCells: this.settingsManager.getImageWidthCells(),
-				autoResizeImages: this.settingsManager.getImageAutoResize(),
-				blockImages: this.settingsManager.getBlockImages(),
-				enableSkillCommands: this.settingsManager.getEnableSkillCommands(),
-				steeringMode: this.session.steeringMode,
-				followUpMode: this.session.followUpMode,
-				transport: this.settingsManager.getTransport(),
-				httpIdleTimeoutMs: this.settingsManager.getHttpIdleTimeoutMs(),
-				cacheWarmingMode: this.settingsManager.getCacheWarmingMode(),
-				thinkingLevel: this.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL,
-				availableThinkingLevels: [...THINKING_LEVEL_OPTIONS],
-				modelThinkingLevels: this.settingsManager.getAllModelThinkingLevels(),
-				currentTheme: this.themeController.getThemeSelection() || "dark",
-				terminalTheme: this.themeController.getTerminalTheme(),
-				availableThemes: getAvailableThemes(),
-				hideThinkingBlock: this.hideThinkingBlock,
-				mermaidRenderingMode: this.settingsManager.getMermaidRenderingMode(),
-				collapseChangelog: this.settingsManager.getCollapseChangelog(),
-				doubleEscapeAction: this.settingsManager.getDoubleEscapeAction(),
-				treeFilterMode: this.settingsManager.getTreeFilterMode(),
-				showHardwareCursor: this.settingsManager.getShowHardwareCursor(),
-				showCacheMissNotices: this.settingsManager.getShowCacheMissNotices(),
-				defaultProjectTrust: this.settingsManager.getDefaultProjectTrust(),
-				editorPaddingX: this.settingsManager.getEditorPaddingX(),
-				outputPad: this.settingsManager.getOutputPad(),
-				autocompleteMaxVisible: this.settingsManager.getAutocompleteMaxVisible(),
-				quietStartup: this.settingsManager.getQuietStartup(),
-				clearOnShrink: this.settingsManager.getClearOnShrink(),
-				showTerminalProgress: this.settingsManager.getShowTerminalProgress(),
-				fullscreenExitOutput: this.settingsManager.getFullscreenExitOutput(),
-				fullscreenScrollbar: this.settingsManager.getFullscreenScrollbar(),
-				fullscreenCopyOnSelect: this.settingsManager.getFullscreenCopyOnSelect(),
-				warnings: this.settingsManager.getWarnings(),
-			},
+			this.buildSettingsConfig(this.settingsManager),
 			{
 				onAutoCompactChange: (enabled) => {
 					this.session.setAutoCompactionEnabled(enabled);
@@ -4840,6 +4801,122 @@ export class InteractiveMode {
 		);
 	}
 
+	/** Build the settings dialog display config from a settings view (effective or base+draft). */
+	private buildSettingsConfig(settings: SettingsManager): SettingsConfig {
+		const defaultProvider = settings.getDefaultProvider();
+		const defaultModelId = settings.getDefaultModel();
+		const defaultModel = defaultProvider && defaultModelId ? `${defaultProvider}/${defaultModelId}` : "not set";
+		return {
+			autoCompact: settings.getCompactionEnabled(),
+			defaultModel,
+			currentModel: this.session.model,
+			availableDefaultModels: this.session.modelRuntime.getAvailableSnapshot(),
+			showImages: settings.getShowImages(),
+			imageWidthCells: settings.getImageWidthCells(),
+			autoResizeImages: settings.getImageAutoResize(),
+			blockImages: settings.getBlockImages(),
+			enableSkillCommands: settings.getEnableSkillCommands(),
+			steeringMode: settings.getSteeringMode(),
+			followUpMode: settings.getFollowUpMode(),
+			transport: settings.getTransport(),
+			httpIdleTimeoutMs: settings.getHttpIdleTimeoutMs(),
+			cacheWarmingMode: settings.getCacheWarmingMode(),
+			thinkingLevel: settings.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL,
+			availableThinkingLevels: [...THINKING_LEVEL_OPTIONS],
+			modelThinkingLevels: settings.getAllModelThinkingLevels(),
+			currentTheme: settings.getThemeSetting() ?? "dark",
+			terminalTheme: this.themeController.getTerminalTheme(),
+			availableThemes: getAvailableThemes(),
+			hideThinkingBlock: settings.getHideThinkingBlock(),
+			mermaidRenderingMode: settings.getMermaidRenderingMode(),
+			collapseChangelog: settings.getCollapseChangelog(),
+			doubleEscapeAction: settings.getDoubleEscapeAction(),
+			treeFilterMode: settings.getTreeFilterMode(),
+			showHardwareCursor: settings.getShowHardwareCursor(),
+			showCacheMissNotices: settings.getShowCacheMissNotices(),
+			defaultProjectTrust: settings.getDefaultProjectTrust(),
+			editorPaddingX: settings.getEditorPaddingX(),
+			outputPad: settings.getOutputPad(),
+			autocompleteMaxVisible: settings.getAutocompleteMaxVisible(),
+			quietStartup: settings.getQuietStartup(),
+			clearOnShrink: settings.getClearOnShrink(),
+			showTerminalProgress: settings.getShowTerminalProgress(),
+			fullscreenExitOutput: settings.getFullscreenExitOutput(),
+			fullscreenScrollbar: settings.getFullscreenScrollbar(),
+			fullscreenCopyOnSelect: settings.getFullscreenCopyOnSelect(),
+			warnings: settings.getWarnings(),
+		};
+	}
+
+	/** Per-profile settings override editor; edits persist and apply immediately. */
+	private async showProfileOverridesEditor(name: string): Promise<void> {
+		const profile = this.settingsManager.getModelProfiles()[name];
+		if (!profile) return;
+		const draft: Partial<Settings> = structuredClone(profile.settings ?? {});
+		// Display values come from base (global+project) settings merged with the draft,
+		// so "(inherit)" rows show what would be inherited.
+		const view = SettingsManager.inMemory(this.settingsManager.getBaseSettings());
+		view.applyOverrides(draft);
+		await showSettingsListDialog(
+			this.ui,
+			`Settings overrides: ${name}`,
+			(onCancel) =>
+				createProfileOverridesList({
+					config: this.buildSettingsConfig(view),
+					overrides: draft,
+					onChange: () => {
+						const profiles = this.settingsManager.getModelProfiles();
+						const current = profiles[name];
+						if (!current) return;
+						const next = { ...current };
+						if (Object.keys(draft).length > 0) {
+							next.settings = structuredClone(draft);
+						} else {
+							delete next.settings;
+						}
+						this.settingsManager.setModelProfiles({ ...profiles, [name]: next });
+						if (this.session.activeModelProfile === name) {
+							this.session.applyActiveProfileSettings();
+							this.refreshSettingsDerivedUi();
+						}
+					},
+					onCancel,
+					onThemePreview: (themeName) => this.themeController.preview(themeName),
+				}),
+			this.extensionDialogClosers,
+		);
+		// Undo any theme preview and re-sync the UI with the effective settings.
+		this.refreshSettingsDerivedUi();
+	}
+
+	/** Re-apply settings-derived UI state after a profile overlay change. */
+	private refreshSettingsDerivedUi(): void {
+		const settings = this.settingsManager;
+		void this.themeController.setThemeSetting(settings.getThemeSetting() ?? "dark");
+		this.hideThinkingBlock = settings.getHideThinkingBlock();
+		this.updateThinkingBlockVisibility();
+		this.defaultEditor.setPaddingX(settings.getEditorPaddingX());
+		if (this.editor !== this.defaultEditor && this.editor.setPaddingX !== undefined) {
+			this.editor.setPaddingX(settings.getEditorPaddingX());
+		}
+		this.defaultEditor.setAutocompleteMaxVisible(settings.getAutocompleteMaxVisible());
+		if (this.editor !== this.defaultEditor && this.editor.setAutocompleteMaxVisible !== undefined) {
+			this.editor.setAutocompleteMaxVisible(settings.getAutocompleteMaxVisible());
+		}
+		this.setupAutocompleteProvider();
+		this.ui.setShowHardwareCursor(settings.getShowHardwareCursor());
+		this.ui.setClearOnShrink(settings.getClearOnShrink());
+		this.applyFullscreenScrollbarSetting();
+		if (this.renderer instanceof TuiAltScreen) this.renderer.setCopyOnSelect(settings.getFullscreenCopyOnSelect());
+		this.session.agent.transport = settings.getTransport();
+		configureHttpDispatcher(settings.getHttpIdleTimeoutMs());
+		this.outputPad = settings.getOutputPad();
+		this.rebuildChatFromMessages();
+		this.footer.invalidate();
+		this.updateEditorBorderColor();
+		this.ui.requestRender();
+	}
+
 	private handleThinkingCommand(searchTerm?: string): void {
 		const availableLevels = this.session.getAvailableThinkingLevels();
 		if (!searchTerm) {
@@ -4945,12 +5022,19 @@ export class InteractiveMode {
 					}
 					return [...references.values()].sort((a, b) => a.value.localeCompare(b.value));
 				},
-				saveProfiles: (profiles) => this.settingsManager.setModelProfiles(profiles),
+				saveProfiles: (profiles) => {
+					this.settingsManager.setModelProfiles(profiles);
+					// Editing or deleting the active profile may change its settings overlay.
+					this.session.applyActiveProfileSettings();
+					this.refreshSettingsDerivedUi();
+				},
 				activateProfile: async (name) => {
 					const model = await this.session.setModelProfile(name);
 					this.refreshSelectedModel(model);
+					this.refreshSettingsDerivedUi();
 					this.showStatus(`Model profile: ${name} (${model.id})`);
 				},
+				editSettingsOverrides: (name) => this.showProfileOverridesEditor(name),
 				showStatus: (message) => this.showStatus(message),
 				showError: (message) => this.showError(message),
 			});
@@ -4960,6 +5044,7 @@ export class InteractiveMode {
 		try {
 			const model = await this.session.setModelProfile(profileName);
 			this.refreshSelectedModel(model);
+			this.refreshSettingsDerivedUi();
 			this.showStatus(`Model profile: ${profileName} (${model.id})`);
 		} catch (error) {
 			this.showError(error instanceof Error ? error.message : String(error));

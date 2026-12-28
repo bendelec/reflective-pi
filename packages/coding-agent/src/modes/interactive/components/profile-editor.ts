@@ -1,15 +1,20 @@
 /**
- * Model profile editor: menu-driven create/edit/rename/delete/activate flows
- * built on the serializable dialog specs (showSpecMenu/showSpecDialog).
+ * Model profile picker and editor built on the serializable dialog specs
+ * (showSpecMenuDetailed/showSpecDialogDetailed).
+ *
+ * The picker optimizes for the common case: Enter or click activates a
+ * profile directly. Each row has an "Edit" button (mouse click or the
+ * tui.select.action key) opening the edit dialog, which also hosts the
+ * settings-override editor and deletion.
  *
  * All persistence and activation go through the injected deps so the editor
  * stays testable and independent of the session/settings plumbing.
  */
 
 import type { TUI } from "@earendil-works/pi-tui";
-import type { DialogSelectOption, DialogValues } from "../../../core/extensions/types.ts";
+import type { DialogSelectOption } from "../../../core/extensions/types.ts";
 import { MODEL_TIERS, type ModelProfile } from "../../../core/model-profiles.ts";
-import { showSpecDialog, showSpecMenu } from "./extension-dialog.ts";
+import { showSpecDialog, showSpecDialogDetailed, showSpecMenuDetailed } from "./extension-dialog.ts";
 
 export interface ProfileEditorDeps {
 	getProfiles(): Readonly<Record<string, ModelProfile>>;
@@ -18,6 +23,8 @@ export interface ProfileEditorDeps {
 	getModelOptions(): DialogSelectOption[];
 	saveProfiles(profiles: Record<string, ModelProfile>): void;
 	activateProfile(name: string): Promise<void>;
+	/** Open the per-profile settings override editor for the named profile. */
+	editSettingsOverrides(name: string): Promise<void>;
 	showStatus(message: string): void;
 	showError(message: string): void;
 }
@@ -27,15 +34,15 @@ const NEW_PROFILE = "\0new";
 
 const NAME_PATTERN = "^[A-Za-z0-9._-]+$";
 
-/** Edit or create a profile. Resolves with the saved name, or undefined on cancel. */
+/** Edit or create a profile. Resolves with the saved name, or undefined on cancel/delete. */
 async function editProfile(
 	tui: TUI,
 	deps: ProfileEditorDeps,
 	original: string | undefined,
 ): Promise<string | undefined> {
-	const profiles = deps.getProfiles();
 	const options = deps.getModelOptions();
-	const existing = original !== undefined ? profiles[original] : undefined;
+	const existing = original !== undefined ? deps.getProfiles()[original] : undefined;
+	const settingsOverrides = existing?.settings;
 	let name = original ?? "";
 	let tiers: ModelProfile = existing ?? {
 		high: options[0]?.value ?? "",
@@ -44,7 +51,7 @@ async function editProfile(
 	};
 
 	for (;;) {
-		const values: DialogValues | undefined = await showSpecDialog(tui, {
+		const result = await showSpecDialogDetailed(tui, {
 			title: original === undefined ? "New model profile" : `Edit profile "${original}"`,
 			fields: [
 				{
@@ -68,20 +75,56 @@ async function editProfile(
 				})),
 			],
 			okLabel: "Save",
+			...(original !== undefined
+				? {
+						actions: [
+							{ id: "overrides", label: "Settings overrides…" },
+							{ id: "delete", label: "Delete…" },
+						],
+					}
+				: {}),
 		});
-		if (values === undefined) return undefined;
+		if (result === undefined) return undefined;
+		const { values, action } = result;
+
+		if (action === "delete") {
+			const isActive = original === deps.getActiveProfile();
+			const confirmed = await showSpecDialog(tui, {
+				title: `Delete profile "${original}"?`,
+				message: isActive
+					? "This profile is active in this session; tier switching will fail until another profile is selected."
+					: undefined,
+				fields: [],
+				okLabel: "Delete",
+			});
+			if (confirmed === undefined) {
+				name = String(values.name);
+				tiers = { high: String(values.high), mid: String(values.mid), low: String(values.low) };
+				continue;
+			}
+			const next = { ...deps.getProfiles() };
+			delete next[original!];
+			deps.saveProfiles(next);
+			deps.showStatus(`Profile "${original}" deleted.${isActive ? " Select another profile." : ""}`);
+			return undefined;
+		}
 
 		const newName = String(values.name).trim();
-		if (newName !== original && Object.hasOwn(profiles, newName)) {
+		if (newName !== original && Object.hasOwn(deps.getProfiles(), newName)) {
 			deps.showError(`Profile "${newName}" already exists.`);
 			name = newName;
 			tiers = { high: String(values.high), mid: String(values.mid), low: String(values.low) };
 			continue;
 		}
 
-		const next = { ...profiles };
+		const next = { ...deps.getProfiles() };
 		if (original !== undefined && original !== newName) delete next[original];
-		next[newName] = { high: String(values.high), mid: String(values.mid), low: String(values.low) };
+		next[newName] = {
+			high: String(values.high),
+			mid: String(values.mid),
+			low: String(values.low),
+			...(settingsOverrides !== undefined ? { settings: settingsOverrides } : {}),
+		};
 		deps.saveProfiles(next);
 
 		// Renaming the active profile keeps it active under the new name.
@@ -92,11 +135,15 @@ async function editProfile(
 				deps.showError(error instanceof Error ? error.message : String(error));
 			}
 		}
+
+		if (action === "overrides") {
+			await deps.editSettingsOverrides(newName);
+		}
 		return newName;
 	}
 }
 
-/** Open the profile editor. Resolves when the user leaves the menus. */
+/** Open the profile picker. Resolves when a profile is activated or the user cancels. */
 export async function showProfileEditor(tui: TUI, deps: ProfileEditorDeps): Promise<void> {
 	for (;;) {
 		const profiles = deps.getProfiles();
@@ -107,57 +154,31 @@ export async function showProfileEditor(tui: TUI, deps: ProfileEditorDeps): Prom
 				value: name,
 				label: name === active ? `${name} (active)` : name,
 				description: MODEL_TIERS.map((tier) => `${tier}: ${profiles[name]![tier]}`).join("  "),
+				actions: [{ id: "edit", label: "Edit" }],
 			}));
 		items.push({ value: NEW_PROFILE, label: "New profile…" });
 
-		const choice = await showSpecMenu(tui, { title: "Model profiles", items, filterable: true, maxVisible: 10 });
+		const choice = await showSpecMenuDetailed(tui, {
+			title: "Model profiles",
+			items,
+			filterable: true,
+			maxVisible: 10,
+		});
 		if (choice === undefined) return;
 
-		if (choice === NEW_PROFILE) {
-			const saved = await editProfile(tui, deps, undefined);
-			if (saved !== undefined) deps.showStatus(`Profile "${saved}" saved. Activate with /model-profile ${saved}.`);
-			continue;
-		}
-
-		const action = await showSpecMenu(tui, {
-			title: `Profile "${choice}"`,
-			items: [
-				{ value: "activate", label: "Activate" },
-				{ value: "edit", label: "Edit…" },
-				{ value: "delete", label: "Delete…" },
-			],
-		});
-		if (action === undefined) continue;
-
-		if (action === "activate") {
-			try {
-				await deps.activateProfile(choice);
-			} catch (error) {
-				deps.showError(error instanceof Error ? error.message : String(error));
-				continue;
-			}
-			return;
-		}
-
-		if (action === "edit") {
-			const saved = await editProfile(tui, deps, choice);
+		if (choice.action === "edit" || choice.value === NEW_PROFILE) {
+			const target = choice.action === "edit" ? choice.value : undefined;
+			const saved = await editProfile(tui, deps, target);
 			if (saved !== undefined) deps.showStatus(`Profile "${saved}" saved.`);
 			continue;
 		}
 
-		const isActive = choice === active;
-		const confirmed = await showSpecDialog(tui, {
-			title: `Delete profile "${choice}"?`,
-			message: isActive
-				? "This profile is active in this session; tier switching will fail until another profile is selected."
-				: undefined,
-			fields: [],
-			okLabel: "Delete",
-		});
-		if (confirmed === undefined) continue;
-		const next = { ...profiles };
-		delete next[choice];
-		deps.saveProfiles(next);
-		deps.showStatus(`Profile "${choice}" deleted.${isActive ? " Select another profile with /model-profile." : ""}`);
+		try {
+			await deps.activateProfile(choice.value);
+		} catch (error) {
+			deps.showError(error instanceof Error ? error.message : String(error));
+			continue;
+		}
+		return;
 	}
 }

@@ -172,6 +172,9 @@ class WarningSettingsSubmenu extends Container {
 
 const CLEAR_OVERRIDE_VALUE = "__clear__";
 
+/** Display value meaning "no profile override; inherit global/project setting". */
+export const SETTINGS_INHERIT_VALUE = "(inherit)";
+
 function modelSettingKey(model: Model<any>): string {
 	return `${model.provider}/${model.id}`;
 }
@@ -235,6 +238,7 @@ class ThemeSubmenu extends Container {
 	private readonly terminalTheme: TerminalTheme;
 	private readonly onDone: (selectedValue?: string) => void;
 	private readonly originalThemeSetting: string;
+	private readonly allowInherit: boolean;
 	private mode: "single" | "automatic";
 	private singleTheme: string;
 	private lightTheme: string;
@@ -246,12 +250,14 @@ class ThemeSubmenu extends Container {
 		availableThemes: string[],
 		callbacks: SettingsCallbacks,
 		onDone: (selectedValue?: string) => void,
+		allowInherit = false,
 	) {
 		super();
 		this.callbacks = callbacks;
 		this.availableThemes = availableThemes;
 		this.terminalTheme = terminalTheme;
 		this.onDone = onDone;
+		this.allowInherit = allowInherit;
 		this.originalThemeSetting = currentThemeSetting;
 		const autoTheme = parseAutoThemeSetting(currentThemeSetting);
 		const automaticThemes = defaultAutomaticThemes(currentThemeSetting, availableThemes);
@@ -284,10 +290,18 @@ class ThemeSubmenu extends Container {
 
 	private showSingleMenu(): void {
 		this.mode = "single";
+		const items = singleModeThemeItems(this.availableThemes, this.singleTheme);
+		if (this.allowInherit) {
+			items.unshift({
+				value: SETTINGS_INHERIT_VALUE,
+				label: `  ${SETTINGS_INHERIT_VALUE}`,
+				description: "Use the global/project theme setting",
+			});
+		}
 		const menu = new SelectSubmenu(
 			"Theme",
 			"Select a theme, or choose Automatic to follow terminal appearance.",
-			singleModeThemeItems(this.availableThemes, this.singleTheme),
+			items,
 			this.singleTheme,
 			(value) => {
 				if (value === AUTOMATIC_THEME_VALUE) {
@@ -437,10 +451,15 @@ class ThemeSubmenu extends Container {
 }
 
 /**
- * Build the settings list: item inventory plus the value-apply dispatch.
- * Shared by the inline SettingsSelectorComponent and the overlay settings dialog.
+ * Build the settings item inventory plus the value-apply dispatch.
+ * Shared by the /settings dialog and the per-profile settings override editor
+ * (which wraps the dispatch and prepends an "(inherit)" value per item).
  */
-export function createSettingsList(config: SettingsConfig, callbacks: SettingsCallbacks): SettingsList {
+export function buildSettingsItems(
+	config: SettingsConfig,
+	callbacks: SettingsCallbacks,
+	options?: { allowInherit?: boolean },
+): { items: SettingItem[]; dispatch: (id: string, newValue: string) => void } {
 	const supportsImages = getCapabilities().images;
 	const followUpKey = keyDisplayText("app.message.followUp");
 	const cycleThinkingKey = keyDisplayText("app.thinking.cycle");
@@ -688,7 +707,14 @@ export function createSettingsList(config: SettingsConfig, callbacks: SettingsCa
 			description: "Color theme for the interface",
 			currentValue: config.currentTheme,
 			submenu: (currentValue, done) =>
-				new ThemeSubmenu(currentValue, config.terminalTheme, config.availableThemes, callbacks, done),
+				new ThemeSubmenu(
+					currentValue,
+					config.terminalTheme,
+					config.availableThemes,
+					callbacks,
+					done,
+					options?.allowInherit ?? false,
+				),
 		},
 	];
 
@@ -800,114 +826,113 @@ export function createSettingsList(config: SettingsConfig, callbacks: SettingsCa
 		values: ["true", "false"],
 	});
 
-	return new SettingsList(
-		items,
-		10,
-		getSettingsListTheme(),
-		(id, newValue) => {
-			switch (id) {
-				case "autocompact":
-					callbacks.onAutoCompactChange(newValue === "true");
-					break;
-				case "show-images":
-					callbacks.onShowImagesChange(newValue === "true");
-					break;
-				case "image-width-cells":
-					callbacks.onImageWidthCellsChange(parseInt(newValue, 10));
-					break;
-				case "auto-resize-images":
-					callbacks.onAutoResizeImagesChange(newValue === "true");
-					break;
-				case "block-images":
-					callbacks.onBlockImagesChange(newValue === "true");
-					break;
-				case "skill-commands":
-					callbacks.onEnableSkillCommandsChange(newValue === "true");
-					break;
-				case "steering-mode":
-					callbacks.onSteeringModeChange(newValue as "all" | "one-at-a-time");
-					break;
-				case "follow-up-mode":
-					callbacks.onFollowUpModeChange(newValue as "all" | "one-at-a-time");
-					break;
-				case "transport":
-					callbacks.onTransportChange(newValue as Transport);
-					break;
-				case "http-idle-timeout": {
-					const choice = HTTP_IDLE_TIMEOUT_CHOICES.find((item) => item.label === newValue);
-					if (choice) {
-						callbacks.onHttpIdleTimeoutMsChange(choice.timeoutMs);
-					}
-					break;
+	const dispatch = (id: string, newValue: string): void => {
+		switch (id) {
+			case "autocompact":
+				callbacks.onAutoCompactChange(newValue === "true");
+				break;
+			case "show-images":
+				callbacks.onShowImagesChange(newValue === "true");
+				break;
+			case "image-width-cells":
+				callbacks.onImageWidthCellsChange(parseInt(newValue, 10));
+				break;
+			case "auto-resize-images":
+				callbacks.onAutoResizeImagesChange(newValue === "true");
+				break;
+			case "block-images":
+				callbacks.onBlockImagesChange(newValue === "true");
+				break;
+			case "skill-commands":
+				callbacks.onEnableSkillCommandsChange(newValue === "true");
+				break;
+			case "steering-mode":
+				callbacks.onSteeringModeChange(newValue as "all" | "one-at-a-time");
+				break;
+			case "follow-up-mode":
+				callbacks.onFollowUpModeChange(newValue as "all" | "one-at-a-time");
+				break;
+			case "transport":
+				callbacks.onTransportChange(newValue as Transport);
+				break;
+			case "http-idle-timeout": {
+				const choice = HTTP_IDLE_TIMEOUT_CHOICES.find((item) => item.label === newValue);
+				if (choice) {
+					callbacks.onHttpIdleTimeoutMsChange(choice.timeoutMs);
 				}
-				case "cache-warming-mode":
-					callbacks.onCacheWarmingModeChange(newValue as CacheWarmingMode);
-					break;
-				case "hide-thinking":
-					callbacks.onHideThinkingBlockChange(newValue === "true");
-					break;
-				case "mermaid-rendering":
-					callbacks.onMermaidRenderingModeChange(newValue as MermaidRenderingMode);
-					break;
-				case "cache-miss-notices":
-					callbacks.onShowCacheMissNoticesChange(newValue === "true");
-					break;
-				case "collapse-changelog":
-					callbacks.onCollapseChangelogChange(newValue === "true");
-					break;
-				case "quiet-startup":
-					callbacks.onQuietStartupChange(newValue === "true");
-					break;
-				case "default-project-trust": {
-					const defaultProjectTrust = DEFAULT_PROJECT_TRUST_BY_LABEL.get(newValue);
-					if (defaultProjectTrust) {
-						callbacks.onDefaultProjectTrustChange(defaultProjectTrust);
-					}
-					break;
-				}
-				case "double-escape-action":
-					callbacks.onDoubleEscapeActionChange(newValue as "fork" | "tree");
-					break;
-				case "tree-filter-mode":
-					callbacks.onTreeFilterModeChange(
-						newValue as "default" | "no-tools" | "user-only" | "labeled-only" | "all",
-					);
-					break;
-				case "show-hardware-cursor":
-					callbacks.onShowHardwareCursorChange(newValue === "true");
-					break;
-				case "editor-padding":
-					callbacks.onEditorPaddingXChange(parseInt(newValue, 10));
-					break;
-				case "output-padding":
-					callbacks.onOutputPadChange(newValue === "0" ? 0 : 1);
-					break;
-				case "autocomplete-max-visible":
-					callbacks.onAutocompleteMaxVisibleChange(parseInt(newValue, 10));
-					break;
-				case "clear-on-shrink":
-					callbacks.onClearOnShrinkChange(newValue === "true");
-					break;
-				case "terminal-progress":
-					callbacks.onShowTerminalProgressChange(newValue === "true");
-					break;
-				case "fullscreen-exit-output":
-					callbacks.onFullscreenExitOutputChange(newValue as FullscreenExitOutput);
-					break;
-				case "fullscreen-scrollbar":
-					callbacks.onFullscreenScrollbarChange(newValue as ScrollViewScrollbar);
-					break;
-				case "fullscreen-copy-on-select":
-					callbacks.onFullscreenCopyOnSelectChange(newValue === "true");
-					break;
-				case "theme":
-					callbacks.onThemeChange(newValue);
-					break;
+				break;
 			}
-		},
-		callbacks.onCancel,
-		{ enableSearch: true },
-	);
+			case "cache-warming-mode":
+				callbacks.onCacheWarmingModeChange(newValue as CacheWarmingMode);
+				break;
+			case "hide-thinking":
+				callbacks.onHideThinkingBlockChange(newValue === "true");
+				break;
+			case "mermaid-rendering":
+				callbacks.onMermaidRenderingModeChange(newValue as MermaidRenderingMode);
+				break;
+			case "cache-miss-notices":
+				callbacks.onShowCacheMissNoticesChange(newValue === "true");
+				break;
+			case "collapse-changelog":
+				callbacks.onCollapseChangelogChange(newValue === "true");
+				break;
+			case "quiet-startup":
+				callbacks.onQuietStartupChange(newValue === "true");
+				break;
+			case "default-project-trust": {
+				const defaultProjectTrust = DEFAULT_PROJECT_TRUST_BY_LABEL.get(newValue);
+				if (defaultProjectTrust) {
+					callbacks.onDefaultProjectTrustChange(defaultProjectTrust);
+				}
+				break;
+			}
+			case "double-escape-action":
+				callbacks.onDoubleEscapeActionChange(newValue as "fork" | "tree");
+				break;
+			case "tree-filter-mode":
+				callbacks.onTreeFilterModeChange(newValue as "default" | "no-tools" | "user-only" | "labeled-only" | "all");
+				break;
+			case "show-hardware-cursor":
+				callbacks.onShowHardwareCursorChange(newValue === "true");
+				break;
+			case "editor-padding":
+				callbacks.onEditorPaddingXChange(parseInt(newValue, 10));
+				break;
+			case "output-padding":
+				callbacks.onOutputPadChange(newValue === "0" ? 0 : 1);
+				break;
+			case "autocomplete-max-visible":
+				callbacks.onAutocompleteMaxVisibleChange(parseInt(newValue, 10));
+				break;
+			case "clear-on-shrink":
+				callbacks.onClearOnShrinkChange(newValue === "true");
+				break;
+			case "terminal-progress":
+				callbacks.onShowTerminalProgressChange(newValue === "true");
+				break;
+			case "fullscreen-exit-output":
+				callbacks.onFullscreenExitOutputChange(newValue as FullscreenExitOutput);
+				break;
+			case "fullscreen-scrollbar":
+				callbacks.onFullscreenScrollbarChange(newValue as ScrollViewScrollbar);
+				break;
+			case "fullscreen-copy-on-select":
+				callbacks.onFullscreenCopyOnSelectChange(newValue === "true");
+				break;
+			case "theme":
+				callbacks.onThemeChange(newValue);
+				break;
+		}
+	};
+
+	return { items, dispatch };
+}
+
+/** Build the settings list used by the /settings dialog. */
+export function createSettingsList(config: SettingsConfig, callbacks: SettingsCallbacks): SettingsList {
+	const { items, dispatch } = buildSettingsItems(config, callbacks);
+	return new SettingsList(items, 10, getSettingsListTheme(), dispatch, callbacks.onCancel, { enableSearch: true });
 }
 
 /**

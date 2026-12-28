@@ -326,7 +326,11 @@ export class SettingsManager {
 	private storage: SettingsStorage;
 	private globalSettings: Settings;
 	private projectSettings: Settings;
-	private settings: Settings;
+	private settings: Settings = {};
+	/** Active model profile's settings overlay; in-memory only, never persisted. */
+	private profileOverrides: Settings | undefined;
+	/** Per-run overrides (CLI flags); in-memory only, applied last. */
+	private sessionOverrides: Settings | undefined;
 	private projectTrusted: boolean;
 	private modifiedFields = new Set<keyof Settings>(); // Track global fields modified during session
 	private modifiedNestedFields = new Map<keyof Settings, Set<string>>(); // Track global nested field modifications
@@ -356,7 +360,7 @@ export class SettingsManager {
 		this.projectSettingsLoadError = projectLoadError;
 		this.errors = [...initialErrors];
 		this.settingsPaths = settingsPaths;
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.rebuildSettings();
 	}
 
 	/** Create a SettingsManager that loads from files */
@@ -519,6 +523,36 @@ export class SettingsManager {
 		this.save();
 	}
 
+	/** Effective settings from global + project scope, without profile or session overlays. */
+	getBaseSettings(): Settings {
+		return structuredClone(deepMergeSettings(this.globalSettings, this.projectSettings));
+	}
+
+	/**
+	 * Set the active model profile's settings overlay (undefined clears it).
+	 * Applies on top of global/project settings and below per-run overrides;
+	 * survives save/reload and is never written to either settings file.
+	 */
+	setProfileOverrides(overrides: Partial<Settings> | undefined): void {
+		if (overrides !== undefined && !isMergeableObject(overrides)) {
+			throw new Error("Profile settings overrides must be an object.");
+		}
+		this.profileOverrides = overrides === undefined ? undefined : structuredClone(overrides);
+		this.rebuildSettings();
+	}
+
+	/** Recompute effective settings: global -> project -> profile overlay -> per-run overrides. */
+	private rebuildSettings(): void {
+		let settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		if (this.profileOverrides) {
+			settings = deepMergeSettings(settings, this.profileOverrides);
+		}
+		if (this.sessionOverrides) {
+			settings = deepMergeSettings(settings, this.sessionOverrides);
+		}
+		this.settings = settings;
+	}
+
 	getGlobalSettings(): Settings {
 		return structuredClone(this.globalSettings);
 	}
@@ -543,7 +577,7 @@ export class SettingsManager {
 		if (!trusted) {
 			this.projectSettings = {};
 			this.projectSettingsLoadError = null;
-			this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+			this.rebuildSettings();
 			return;
 		}
 
@@ -553,7 +587,7 @@ export class SettingsManager {
 		if (projectLoad.error) {
 			this.recordError("project", projectLoad.error);
 		}
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.rebuildSettings();
 	}
 
 	async reload(): Promise<void> {
@@ -581,12 +615,13 @@ export class SettingsManager {
 			this.recordError("project", projectLoad.error);
 		}
 
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.rebuildSettings();
 	}
 
-	/** Apply additional overrides on top of current settings */
+	/** Apply per-run overrides (e.g. CLI flags) on top of all other layers. */
 	applyOverrides(overrides: Partial<Settings>): void {
-		this.settings = deepMergeSettings(this.settings, overrides);
+		this.sessionOverrides = deepMergeSettings(this.sessionOverrides ?? {}, overrides);
+		this.rebuildSettings();
 	}
 
 	/** Mark a global field as modified during this session */
@@ -686,7 +721,7 @@ export class SettingsManager {
 	}
 
 	private save(): void {
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.rebuildSettings();
 
 		if (this.globalSettingsLoadError) {
 			return;
@@ -704,7 +739,7 @@ export class SettingsManager {
 	private saveProjectSettings(settings: Settings): void {
 		this.assertProjectTrustedForWrite();
 		this.projectSettings = structuredClone(settings);
-		this.settings = deepMergeSettings(this.globalSettings, this.projectSettings);
+		this.rebuildSettings();
 
 		if (this.projectSettingsLoadError) {
 			return;

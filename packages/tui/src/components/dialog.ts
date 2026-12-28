@@ -242,7 +242,8 @@ export class SelectField implements DialogField {
 					kb.matches(data, "tui.select.pageUp") ||
 					kb.matches(data, "tui.select.pageDown") ||
 					kb.matches(data, "tui.select.confirm") ||
-					kb.matches(data, "tui.select.cancel")
+					kb.matches(data, "tui.select.cancel") ||
+					kb.matches(data, "tui.select.action")
 				) {
 					this.list.handleInput(data);
 					return;
@@ -392,12 +393,16 @@ export interface DialogOptions {
 	theme: DialogTheme;
 	okLabel?: string;
 	cancelLabel?: string;
+	/** Extra action buttons on their own row above OK/Cancel (ignored when hideButtons). */
+	actions?: Array<{ id: string; label: string }>;
 	/** Hide the separator and OK/Cancel row; fields submit via their own confirm action. */
 	hideButtons?: boolean;
 	/** Maximum field-area rows before the content scrolls (indicators excluded). */
 	maxContentRows?: number;
 	onSubmit?: (values: Record<string, DialogFieldValue>) => void;
 	onCancel?: () => void;
+	/** Action button activated; receives the current field values after validation passes. */
+	onAction?: (actionId: string, values: Record<string, DialogFieldValue>) => void;
 }
 
 type DialogMouseLayout = {
@@ -406,7 +411,7 @@ type DialogMouseLayout = {
 	/** One entry per rendered content row (between title and separator); null = scroll indicator. */
 	contentRows: Array<{ fieldIndex: number; localY: number; fieldHeight: number } | null>;
 	buttonRow: number;
-	buttons: Array<{ start: number; end: number; index: number }>;
+	buttons: Array<{ start: number; end: number; index: number; row: number }>;
 };
 
 /**
@@ -423,10 +428,12 @@ export class Dialog implements Component, Focusable {
 	private readonly theme: DialogTheme;
 	private readonly okLabel: string;
 	private readonly cancelLabel: string;
+	private readonly actions: Array<{ id: string; label: string }>;
 	private readonly hideButtons: boolean;
 	private readonly maxContentRows: number | undefined;
 	private readonly onSubmit: ((values: Record<string, DialogFieldValue>) => void) | undefined;
 	private readonly onCancel: (() => void) | undefined;
+	private readonly onAction: ((actionId: string, values: Record<string, DialogFieldValue>) => void) | undefined;
 	private focusIndex = 0;
 	private contentScrollTop = 0;
 	private mouseLayout: DialogMouseLayout | undefined;
@@ -440,10 +447,12 @@ export class Dialog implements Component, Focusable {
 		this.theme = options.theme;
 		this.okLabel = options.okLabel ?? "OK";
 		this.cancelLabel = options.cancelLabel ?? "Cancel";
+		this.actions = options.hideButtons ? [] : (options.actions ?? []);
 		this.hideButtons = options.hideButtons ?? false;
 		this.maxContentRows = options.maxContentRows;
 		this.onSubmit = options.onSubmit;
 		this.onCancel = options.onCancel;
+		this.onAction = options.onAction;
 		for (const { field } of this.fields) {
 			field.onSubmitRequest = () => this.submit();
 			field.onCancelRequest = () => this.cancel();
@@ -460,7 +469,7 @@ export class Dialog implements Component, Focusable {
 
 	/** Index of the OK button in the focus order. */
 	get okButtonIndex(): number {
-		return this.fields.length;
+		return this.fields.length + this.actions.length;
 	}
 
 	private updateFieldFocus(): void {
@@ -470,7 +479,7 @@ export class Dialog implements Component, Focusable {
 	}
 
 	private moveFocus(delta: number): void {
-		const count = this.fields.length + (this.hideButtons ? 0 : 2);
+		const count = this.fields.length + (this.hideButtons ? 0 : this.actions.length + 2);
 		if (count === 0) return;
 		const previous = this.fields[this.focusIndex]?.field;
 		previous?.collapse?.();
@@ -478,7 +487,8 @@ export class Dialog implements Component, Focusable {
 		this.updateFieldFocus();
 	}
 
-	private submit(): void {
+	/** Collect field values and run validation; focuses the first invalid field. */
+	private collectValues(): { values: Record<string, DialogFieldValue>; valid: boolean } {
 		const values: Record<string, DialogFieldValue> = {};
 		let firstInvalid = -1;
 		for (let i = 0; i < this.fields.length; i++) {
@@ -491,9 +501,14 @@ export class Dialog implements Component, Focusable {
 		if (firstInvalid >= 0) {
 			this.focusIndex = firstInvalid;
 			this.updateFieldFocus();
-			return;
+			return { values, valid: false };
 		}
-		this.onSubmit?.(values);
+		return { values, valid: true };
+	}
+
+	private submit(): void {
+		const { values, valid } = this.collectValues();
+		if (valid) this.onSubmit?.(values);
 	}
 
 	private cancel(): void {
@@ -501,7 +516,13 @@ export class Dialog implements Component, Focusable {
 	}
 
 	private activateButton(index: number): void {
-		if (index === this.fields.length) this.submit();
+		const actionIndex = index - this.fields.length;
+		if (actionIndex >= 0 && actionIndex < this.actions.length) {
+			const { values, valid } = this.collectValues();
+			if (valid) this.onAction?.(this.actions[actionIndex]!.id, values);
+			return;
+		}
+		if (index === this.okButtonIndex) this.submit();
 		else this.cancel();
 	}
 
@@ -578,9 +599,9 @@ export class Dialog implements Component, Focusable {
 				}
 				return { handled: true, focus: true };
 			}
-			if (event.y === layout.buttonRow && event.type === "click") {
+			if (event.type === "click") {
 				for (const button of layout.buttons) {
-					if (event.x >= button.start && event.x < button.end) {
+					if (event.y === button.row && event.x >= button.start && event.x < button.end) {
 						this.focusIndex = button.index;
 						this.activateButton(button.index);
 						return { handled: true, focus: true };
@@ -662,31 +683,51 @@ export class Dialog implements Component, Focusable {
 		const okPlain = `[ ${this.okLabel} ]`;
 		const cancelPlain = `[ ${this.cancelLabel} ]`;
 		let buttonRow = -1;
+		const buttons: DialogMouseLayout["buttons"] = [];
 		if (!this.hideButtons) {
 			lines.push(border(`├${"─".repeat(Math.max(0, width - 2))}┤`));
-			const okFocused = this.focused && this.focusIndex === this.fields.length;
-			const cancelFocused = this.focused && this.focusIndex === this.fields.length + 1;
+			if (this.actions.length > 0) {
+				const actionRow = lines.length;
+				let x = 3;
+				const styled: string[] = [];
+				for (let i = 0; i < this.actions.length; i++) {
+					const action = this.actions[i]!;
+					const plain = `[ ${action.label} ]`;
+					const index = this.fields.length + i;
+					const isFocused = this.focused && this.focusIndex === index;
+					styled.push(isFocused ? this.theme.buttonFocused(plain) : this.theme.button(plain));
+					buttons.push({ start: x, end: x + plain.length, index, row: actionRow });
+					x += plain.length + 2;
+				}
+				lines.push(this.frameLine(` ${styled.join("  ")}`, inner));
+			}
+			const okFocused = this.focused && this.focusIndex === this.okButtonIndex;
+			const cancelFocused = this.focused && this.focusIndex === this.okButtonIndex + 1;
 			const okStyled = okFocused ? this.theme.buttonFocused(okPlain) : this.theme.button(okPlain);
 			const cancelStyled = cancelFocused ? this.theme.buttonFocused(cancelPlain) : this.theme.button(cancelPlain);
 			const buttonContent = ` ${okStyled}  ${cancelStyled}`;
 			buttonRow = lines.length;
 			lines.push(this.frameLine(buttonContent, inner));
+			const okStart = 3;
+			const cancelStart = okStart + okPlain.length + 2;
+			buttons.push(
+				{ start: okStart, end: okStart + okPlain.length, index: this.okButtonIndex, row: buttonRow },
+				{
+					start: cancelStart,
+					end: cancelStart + cancelPlain.length,
+					index: this.okButtonIndex + 1,
+					row: buttonRow,
+				},
+			);
 		}
 		lines.push(border(`╰${"─".repeat(Math.max(0, width - 2))}╯`));
 
-		const okStart = 3;
-		const cancelStart = okStart + okPlain.length + 2;
 		this.mouseLayout = {
 			width,
 			innerWidth: inner,
 			contentRows,
 			buttonRow,
-			buttons: this.hideButtons
-				? []
-				: [
-						{ start: okStart, end: okStart + okPlain.length, index: this.fields.length },
-						{ start: cancelStart, end: cancelStart + cancelPlain.length, index: this.fields.length + 1 },
-					],
+			buttons,
 		};
 		return lines;
 	}

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- Per-profile settings overrides: the profile editor gains a "Settings overrides…" dialog listing the /settings inventory with an "(inherit)" value per item. Overrides are stored in the profile (`settings` key), apply while the profile is active (including on resume), and fall back to global/project settings for absent keys. Cache warming and default project trust stay global-only. Editing or deleting the active profile re-applies its overlay immediately.
+- Dialog/menu specs support action buttons: `DialogSpec.actions` (extra buttons above OK/Cancel, reported with the validated values) and `DialogSelectOption.actions` (per-row buttons, e.g. Edit, triggered by click or the `tui.select.action` key). Internal `showSpecDialogDetailed`/`showSpecMenuDetailed` expose the action id alongside the result.
+
+### Changed
+
+- Settings layering is now explicit: global -> project -> active profile overlay -> per-run (CLI) overrides, recomputed on save/reload/trust changes. CLI overrides no longer get wiped by later settings writes.
+- Profile picker UX: Enter or click on a profile activates it directly (previously opened an action submenu). Each row has an Edit button (click or right arrow); the edit dialog hosts "Settings overrides…" and "Delete…" above Save/Cancel.
+
 ## [0.91.0] - 2026-12-08
 
 ### Added

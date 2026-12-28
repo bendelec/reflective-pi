@@ -506,4 +506,85 @@ describe("Dialog", () => {
 		assert.ok(lines[0]!.includes("After (3s)"));
 		for (const line of lines) assert.strictEqual(visibleWidth(line), 30);
 	});
+
+	it("action buttons participate in focus order and report validated values", () => {
+		const fired: Array<[string, Record<string, DialogFieldValue>]> = [];
+		let submitted = false;
+		const dialog = new Dialog({
+			title: "T",
+			fields: [
+				{
+					id: "name",
+					field: new TextField("Name", theme, {
+						value: "v",
+						validate: (value) => (value.length === 0 ? "Required" : undefined),
+					}),
+				},
+			],
+			theme,
+			actions: [{ id: "extra", label: "Extra" }],
+			onSubmit: () => {
+				submitted = true;
+			},
+			onAction: (id, values) => fired.push([id, values]),
+		});
+		dialog.focused = true;
+		const lines = dialog.render(40);
+		assert.ok(lines.some((line) => line.includes("[ Extra ]")));
+
+		// Focus order: name field -> Extra -> OK -> Cancel.
+		dialog.handleInput(TAB);
+		assert.strictEqual(dialog.getFocusIndex(), 1);
+		dialog.handleInput(ENTER);
+		assert.deepStrictEqual(fired, [["extra", { name: "v" }]]);
+		assert.strictEqual(submitted, false);
+
+		// OK still submits; Cancel still cancels.
+		dialog.handleInput(TAB);
+		dialog.handleInput(ENTER);
+		assert.strictEqual(submitted, true);
+	});
+
+	it("action buttons validate before firing", () => {
+		const fired: string[] = [];
+		const dialog = new Dialog({
+			title: "T",
+			fields: [
+				{
+					id: "name",
+					field: new TextField("Name", theme, {
+						validate: (value) => (value.length === 0 ? "Required" : undefined),
+					}),
+				},
+			],
+			theme,
+			actions: [{ id: "extra", label: "Extra" }],
+			onAction: (id) => fired.push(id),
+		});
+		dialog.focused = true;
+		dialog.render(40);
+		dialog.handleInput(TAB);
+		dialog.handleInput(ENTER);
+		assert.deepStrictEqual(fired, []);
+		assert.strictEqual(dialog.getFocusIndex(), 0);
+		assert.ok(dialog.render(40).some((line) => line.includes("Required")));
+	});
+
+	it("clicking an action button fires it with the current values", () => {
+		const fired: Array<[string, Record<string, DialogFieldValue>]> = [];
+		const dialog = new Dialog({
+			title: "T",
+			fields: [{ id: "name", field: new TextField("Name", theme, { value: "v" }) }],
+			theme,
+			actions: [{ id: "extra", label: "Extra" }],
+			onAction: (id, values) => fired.push([id, values]),
+		});
+		dialog.focused = true;
+		// Rows: 0 border, 1 label, 2 input, 3 separator, 4 actions, 5 OK/Cancel, 6 border.
+		const lines = dialog.render(40);
+		const actionRow = lines.findIndex((line) => line.includes("[ Extra ]"));
+		assert.strictEqual(actionRow, 4);
+		dialog.handleMouse(mouse("click", 4, actionRow, 40, 7));
+		assert.deepStrictEqual(fired, [["extra", { name: "v" }]]);
+	});
 });

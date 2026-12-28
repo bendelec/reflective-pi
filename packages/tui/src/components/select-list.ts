@@ -14,6 +14,8 @@ export interface SelectItem {
 	value: string;
 	label: string;
 	description?: string;
+	/** Optional action buttons rendered at the right end of the row (e.g. "Edit"). */
+	actions?: Array<{ id: string; label: string }>;
 }
 
 export interface SelectListTheme {
@@ -43,6 +45,9 @@ export class SelectList implements Component {
 	private filteredItems: SelectItem[] = [];
 	private selectedIndex: number = 0;
 	private mousePressedIndex: number | undefined;
+	private actionLayout:
+		| { width: number; rows: Array<{ buttons: Array<{ start: number; end: number; id: string }> }> }
+		| undefined;
 	private maxVisible: number = 5;
 	private theme: SelectListTheme;
 	private layout: SelectListLayoutOptions;
@@ -50,6 +55,8 @@ export class SelectList implements Component {
 	public onSelect?: (item: SelectItem) => void;
 	public onCancel?: () => void;
 	public onSelectionChange?: (item: SelectItem) => void;
+	/** Fired when a row action button is clicked or the action key is pressed. */
+	public onAction?: (item: SelectItem, actionId: string) => void;
 
 	constructor(items: SelectItem[], maxVisible: number, theme: SelectListTheme, layout: SelectListLayoutOptions = {}) {
 		this.items = items;
@@ -80,7 +87,7 @@ export class SelectList implements Component {
 	}
 
 	invalidate(): void {
-		// No cached state to invalidate currently
+		this.actionLayout = undefined;
 	}
 
 	render(width: number): string[] {
@@ -98,14 +105,35 @@ export class SelectList implements Component {
 		const { startIndex, endIndex } = this.getVisibleRange();
 
 		// Render visible items
+		const rows: Array<{ buttons: Array<{ start: number; end: number; id: string }> }> = [];
 		for (let i = startIndex; i < endIndex; i++) {
 			const item = this.filteredItems[i];
 			if (!item) continue;
 
 			const isSelected = i === this.selectedIndex;
 			const descriptionSingleLine = item.description ? normalizeToSingleLine(item.description) : undefined;
-			lines.push(this.renderItem(item, isSelected, width, descriptionSingleLine, primaryColumnWidth));
+			const actions = item.actions ?? [];
+			const suffixPlain = actions.map((action) => `[ ${action.label} ]`).join("  ");
+			const suffixWidth = suffixPlain.length > 0 ? visibleWidth(suffixPlain) + 2 : 0;
+			const contentWidth = Math.max(10, width - suffixWidth);
+			let line = this.renderItem(item, isSelected, contentWidth, descriptionSingleLine, primaryColumnWidth);
+			const buttons: Array<{ start: number; end: number; id: string }> = [];
+			if (suffixWidth > 0) {
+				line += " ".repeat(Math.max(1, contentWidth - visibleWidth(line)));
+				let x = visibleWidth(line) + 1;
+				const styled: string[] = [];
+				for (const action of actions) {
+					const plain = `[ ${action.label} ]`;
+					buttons.push({ start: x, end: x + plain.length, id: action.id });
+					styled.push(isSelected ? this.theme.selectedText(plain) : this.theme.description(plain));
+					x += plain.length + 2;
+				}
+				line += ` ${styled.join("  ")}`;
+			}
+			lines.push(line);
+			rows.push({ buttons });
 		}
+		this.actionLayout = { width, rows };
 
 		// Add scroll indicators if needed
 		if (startIndex > 0 || endIndex < this.filteredItems.length) {
@@ -131,6 +159,9 @@ export class SelectList implements Component {
 		const { startIndex, endIndex } = this.getVisibleRange();
 		const itemIndex = startIndex + event.y;
 		if (itemIndex < startIndex || itemIndex >= endIndex) return undefined;
+		if (this.actionLayout?.width !== event.width) this.render(event.width);
+		const buttons = this.actionLayout?.rows[event.y]?.buttons ?? [];
+		const hitButton = buttons.find((button) => event.x >= button.start && event.x < button.end);
 
 		if (event.type === "press") {
 			this.mousePressedIndex = itemIndex;
@@ -147,7 +178,8 @@ export class SelectList implements Component {
 			this.selectedIndex = clickedIndex;
 			if (changed) this.notifySelectionChange();
 			const selectedItem = this.filteredItems[this.selectedIndex];
-			if (selectedItem) this.onSelect?.(selectedItem);
+			if (selectedItem && hitButton) this.onAction?.(selectedItem, hitButton.id);
+			else if (selectedItem) this.onSelect?.(selectedItem);
 			return { handled: true };
 		}
 		return undefined;
@@ -177,6 +209,12 @@ export class SelectList implements Component {
 			if (this.onCancel) {
 				this.onCancel();
 			}
+		}
+		// Row action button (e.g. right arrow triggers "Edit" on the selected row)
+		else if (kb.matches(keyData, "tui.select.action")) {
+			const selectedItem = this.filteredItems[this.selectedIndex];
+			const action = selectedItem?.actions?.[0];
+			if (selectedItem && action) this.onAction?.(selectedItem, action.id);
 		}
 	}
 

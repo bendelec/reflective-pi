@@ -10,6 +10,7 @@ import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 const ENTER = "\r";
 const ESCAPE = "\x1b";
 const DOWN = "\x1b[B";
+const RIGHT = "\x1b[C";
 
 function createTui(columns = 100, rows = 40) {
 	const terminal = new VirtualTerminal(columns, rows);
@@ -34,16 +35,18 @@ function createDeps(initial: Record<string, ModelProfile>, active?: string) {
 	});
 	const showStatus = vi.fn();
 	const showError = vi.fn();
+	const editSettingsOverrides = vi.fn(async (_name: string) => {});
 	const deps: ProfileEditorDeps = {
 		getProfiles: () => profiles,
 		getActiveProfile: () => activeName,
 		getModelOptions: () => MODEL_OPTIONS,
 		saveProfiles,
 		activateProfile,
+		editSettingsOverrides,
 		showStatus,
 		showError,
 	};
-	return { deps, saveProfiles, activateProfile, showStatus, showError };
+	return { deps, saveProfiles, activateProfile, editSettingsOverrides, showStatus, showError };
 }
 
 const PROFILE: ModelProfile = { high: "p/alpha", mid: "p/alpha", low: "p/beta" };
@@ -54,7 +57,7 @@ describe("profile editor", () => {
 		setKeybindings(new KeybindingsManager({}));
 	});
 
-	it("lists profiles with the active marker and closes on escape", async () => {
+	it("lists profiles with the active marker and edit buttons, closes on escape", async () => {
 		const { terminal, tui } = createTui();
 		try {
 			const { deps } = createDeps({ main: PROFILE }, "main");
@@ -64,10 +67,27 @@ describe("profile editor", () => {
 			const viewport = terminal.getViewport().join("\n");
 			expect(viewport).toContain("Model profiles");
 			expect(viewport).toContain("main (active)");
+			expect(viewport).toContain("[ Edit ]");
 			expect(viewport).toContain("New profile");
 
 			terminal.sendInput(ESCAPE);
 			await expect(promise).resolves.toBeUndefined();
+			expect(tui.hasOverlay()).toBe(false);
+		} finally {
+			tui.stop();
+		}
+	});
+
+	it("activates a profile directly on Enter", async () => {
+		const { terminal, tui } = createTui();
+		try {
+			const { deps, activateProfile } = createDeps({ main: PROFILE });
+			const promise = showProfileEditor(tui, deps);
+			await terminal.waitForRender();
+
+			terminal.sendInput(ENTER);
+			await expect(promise).resolves.toBeUndefined();
+			expect(activateProfile).toHaveBeenCalledWith("main");
 			expect(tui.hasOverlay()).toBe(false);
 		} finally {
 			tui.stop();
@@ -104,17 +124,14 @@ describe("profile editor", () => {
 		}
 	});
 
-	it("renames the active profile and reactivates it under the new name", async () => {
+	it("opens the edit dialog via the row action key and renames the active profile", async () => {
 		const { terminal, tui } = createTui();
 		try {
 			const { deps, saveProfiles, activateProfile } = createDeps({ old: PROFILE }, "old");
 			const promise = showProfileEditor(tui, deps);
 			await terminal.waitForRender();
 
-			terminal.sendInput(ENTER); // select "old (active)"
-			await terminal.waitForRender();
-			terminal.sendInput(DOWN); // Activate -> Edit…
-			terminal.sendInput(ENTER);
+			terminal.sendInput(RIGHT); // row action: Edit on "old (active)"
 			await terminal.waitForRender();
 			expect(terminal.getViewport().join("\n")).toContain('Edit profile "old"');
 
@@ -134,17 +151,17 @@ describe("profile editor", () => {
 		}
 	});
 
-	it("deletes a profile only after confirmation", async () => {
+	it("deletes a profile from the edit dialog only after confirmation", async () => {
 		const { terminal, tui } = createTui();
 		try {
 			const { deps, saveProfiles } = createDeps({ gone: PROFILE });
 			const promise = showProfileEditor(tui, deps);
 			await terminal.waitForRender();
 
-			terminal.sendInput(ENTER); // select "gone"
+			terminal.sendInput(RIGHT); // Edit button on "gone"
 			await terminal.waitForRender();
-			terminal.sendInput(DOWN);
-			terminal.sendInput(DOWN); // Activate -> Edit… -> Delete…
+			// Focus order: name, high, mid, low, overrides, delete, Save, Cancel.
+			for (let i = 0; i < 5; i++) terminal.sendInput(DOWN);
 			terminal.sendInput(ENTER);
 			await terminal.waitForRender();
 			expect(terminal.getViewport().join("\n")).toContain('Delete profile "gone"?');
@@ -153,17 +170,59 @@ describe("profile editor", () => {
 			terminal.sendInput(ESCAPE);
 			await terminal.waitForRender();
 			expect(saveProfiles).not.toHaveBeenCalled();
+			expect(terminal.getViewport().join("\n")).toContain('Edit profile "gone"');
 
 			// Re-enter the delete flow and confirm with Enter (Delete button).
-			terminal.sendInput(ENTER);
-			await terminal.waitForRender();
-			terminal.sendInput(DOWN);
-			terminal.sendInput(DOWN);
+			for (let i = 0; i < 5; i++) terminal.sendInput(DOWN);
 			terminal.sendInput(ENTER);
 			await terminal.waitForRender();
 			terminal.sendInput(ENTER);
 			await terminal.waitForRender();
 			expect(saveProfiles).toHaveBeenCalledWith({});
+
+			terminal.sendInput(ESCAPE);
+			await expect(promise).resolves.toBeUndefined();
+		} finally {
+			tui.stop();
+		}
+	});
+
+	it("opens the settings overrides editor from the edit dialog", async () => {
+		const { terminal, tui } = createTui();
+		try {
+			const { deps, editSettingsOverrides, saveProfiles } = createDeps({ main: PROFILE });
+			const promise = showProfileEditor(tui, deps);
+			await terminal.waitForRender();
+
+			terminal.sendInput(RIGHT); // Edit button on "main"
+			await terminal.waitForRender();
+			for (let i = 0; i < 4; i++) terminal.sendInput(DOWN); // -> Settings overrides…
+			terminal.sendInput(ENTER);
+			await terminal.waitForRender();
+			// The tiers are saved before the overrides editor opens.
+			expect(saveProfiles).toHaveBeenCalledWith({ main: PROFILE });
+			expect(editSettingsOverrides).toHaveBeenCalledWith("main");
+
+			terminal.sendInput(ESCAPE);
+			await expect(promise).resolves.toBeUndefined();
+		} finally {
+			tui.stop();
+		}
+	});
+
+	it("preserves settings overrides when editing tiers", async () => {
+		const { terminal, tui } = createTui();
+		try {
+			const withSettings: ModelProfile = { ...PROFILE, settings: { theme: "light", outputPad: 0 } };
+			const { deps, saveProfiles } = createDeps({ main: withSettings });
+			const promise = showProfileEditor(tui, deps);
+			await terminal.waitForRender();
+
+			terminal.sendInput(RIGHT); // Edit button on "main"
+			await terminal.waitForRender();
+			terminal.sendInput(ENTER); // save unchanged tiers
+			await terminal.waitForRender();
+			expect(saveProfiles).toHaveBeenCalledWith({ main: withSettings });
 
 			terminal.sendInput(ESCAPE);
 			await expect(promise).resolves.toBeUndefined();

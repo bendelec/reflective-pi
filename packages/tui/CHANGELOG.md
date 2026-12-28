@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- `SelectItem.actions`: optional per-row action buttons rendered at the right end of a `SelectList` row, triggered by mouse click or the new `tui.select.action` keybinding (default: right arrow) via `onAction`.
+- `Dialog` action buttons: `actions` render on their own row above OK/Cancel, participate in Tab focus order, validate fields before firing, and report the action id with the current values via `onAction`.
+
 ## [0.91.0] - 2026-12-08
 
 ### Added

@@ -72,9 +72,10 @@ function openDialog(
 		okLabel?: string;
 		cancelLabel?: string;
 		hideButtons?: boolean;
+		actions?: Array<{ id: string; label: string }>;
 	},
 	opts: ExtensionUIDialogOptions | undefined,
-	resolve: (result: DialogValues | undefined) => void,
+	resolve: (result: { values: DialogValues; action?: string } | undefined) => void,
 	track?: Set<() => void>,
 ): void {
 	if (opts?.signal?.aborted) {
@@ -86,7 +87,7 @@ function openDialog(
 	let countdown: CountdownTimer | undefined;
 	let handle: OverlayHandle | undefined;
 
-	const close = (result: DialogValues | undefined) => {
+	const close = (result: { values: DialogValues; action?: string } | undefined) => {
 		if (closed) return;
 		closed = true;
 		opts?.signal?.removeEventListener("abort", onAbort);
@@ -108,8 +109,10 @@ function openDialog(
 		okLabel: options.okLabel,
 		cancelLabel: options.cancelLabel,
 		hideButtons: options.hideButtons,
+		actions: options.actions,
 		maxContentRows: Math.max(3, tui.terminal.rows - 8),
-		onSubmit: (values) => close(values),
+		onSubmit: (values) => close({ values }),
+		onAction: (action, values) => close({ values, action }),
 		onCancel: () => close(undefined),
 	});
 
@@ -137,6 +140,16 @@ export function showSpecDialog(
 	opts?: ExtensionUIDialogOptions,
 	track?: Set<() => void>,
 ): Promise<DialogValues | undefined> {
+	return showSpecDialogDetailed(tui, spec, opts, track).then((result) => result?.values);
+}
+
+/** Like showSpecDialog, but also reports which action button (if any) submitted the dialog. */
+export function showSpecDialogDetailed(
+	tui: TUI,
+	spec: DialogSpec,
+	opts?: ExtensionUIDialogOptions,
+	track?: Set<() => void>,
+): Promise<{ values: DialogValues; action?: string } | undefined> {
 	return new Promise((resolve) => {
 		const theme = getDialogTheme();
 		openDialog(
@@ -147,6 +160,7 @@ export function showSpecDialog(
 				fields: spec.fields.map((field) => ({ id: field.id, field: buildField(field, theme) })),
 				okLabel: spec.okLabel,
 				cancelLabel: spec.cancelLabel,
+				actions: spec.actions,
 			},
 			opts,
 			resolve,
@@ -160,6 +174,8 @@ class MenuField implements DialogField {
 	private readonly list: SelectList;
 	private readonly filterInput: Input | undefined;
 	private value: string;
+	/** Set when a row action button submitted the menu instead of plain selection. */
+	pendingAction: string | undefined;
 
 	focused = false;
 	onSubmitRequest?: () => void;
@@ -170,6 +186,11 @@ class MenuField implements DialogField {
 		this.list = new SelectList(spec.items, spec.maxVisible ?? 10, theme.selectList);
 		this.list.onSelect = (item) => {
 			this.value = item.value;
+			this.onSubmitRequest?.();
+		};
+		this.list.onAction = (item, actionId) => {
+			this.value = item.value;
+			this.pendingAction = actionId;
 			this.onSubmitRequest?.();
 		};
 		this.list.onCancel = () => this.onCancelRequest?.();
@@ -202,7 +223,8 @@ class MenuField implements DialogField {
 			kb.matches(data, "tui.select.pageUp") ||
 			kb.matches(data, "tui.select.pageDown") ||
 			kb.matches(data, "tui.select.confirm") ||
-			kb.matches(data, "tui.select.cancel")
+			kb.matches(data, "tui.select.cancel") ||
+			kb.matches(data, "tui.select.action")
 		) {
 			this.list.handleInput(data);
 			return;
@@ -236,17 +258,36 @@ export function showSpecMenu(
 	opts?: ExtensionUIDialogOptions,
 	track?: Set<() => void>,
 ): Promise<string | undefined> {
+	return showSpecMenuDetailed(tui, spec, opts, track).then((result) => result?.value);
+}
+
+/** Like showSpecMenu, but also reports which row action button (if any) was used. */
+export function showSpecMenuDetailed(
+	tui: TUI,
+	spec: MenuSpec,
+	opts?: ExtensionUIDialogOptions,
+	track?: Set<() => void>,
+): Promise<{ value: string; action?: string } | undefined> {
 	return new Promise((resolve) => {
 		const theme = getDialogTheme();
+		const field = new MenuField(spec, theme);
 		openDialog(
 			tui,
 			{
 				title: spec.title,
-				fields: [{ id: "menu", field: new MenuField(spec, theme) }],
+				fields: [{ id: "menu", field }],
 				hideButtons: true,
 			},
 			opts,
-			(values) => resolve(values === undefined ? undefined : String(values.menu ?? "")),
+			(result) =>
+				resolve(
+					result === undefined
+						? undefined
+						: {
+								value: String(result.values.menu ?? ""),
+								...(field.pendingAction ? { action: field.pendingAction } : {}),
+							},
+				),
 			track,
 		);
 	});

@@ -1,7 +1,25 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { SelectList } from "../src/components/select-list.ts";
+import type { TuiMouseEvent, TuiMouseEventType } from "../src/tui.ts";
 import { visibleWidth } from "../src/utils.ts";
+
+function mouse(type: TuiMouseEventType, x: number, y: number, width = 80): TuiMouseEvent {
+	return {
+		type,
+		button: "left",
+		x,
+		y,
+		screenX: x,
+		screenY: y,
+		width,
+		height: 10,
+		shift: false,
+		alt: false,
+		ctrl: false,
+		...(type === "click" ? { clickCount: 1 } : {}),
+	};
+}
 
 const testTheme = {
 	selectedPrefix: (text: string) => text,
@@ -112,5 +130,52 @@ describe("SelectList", () => {
 
 		assert.ok(rendered[0].includes("…"));
 		assert.equal(visibleIndexOf(rendered[0], "first"), visibleIndexOf(rendered[1], "second"));
+	});
+
+	it("renders row action buttons and fires onAction via the action key", () => {
+		const items = [
+			{ value: "a", label: "a", actions: [{ id: "edit", label: "Edit" }] },
+			{ value: "b", label: "b" },
+		];
+		const list = new SelectList(items, 5, testTheme);
+		const actions: Array<[string, string]> = [];
+		list.onAction = (item, actionId) => actions.push([item.value, actionId]);
+
+		const rendered = list.render(80);
+		assert.ok(rendered[0].includes("[ Edit ]"));
+		assert.ok(!rendered[1].includes("[ Edit ]"));
+
+		list.handleInput("\x1b[C"); // right arrow: action on the selected row
+		assert.deepEqual(actions, [["a", "edit"]]);
+
+		// Row without actions: the action key does nothing.
+		list.handleInput("\x1b[B");
+		list.handleInput("\x1b[C");
+		assert.deepEqual(actions, [["a", "edit"]]);
+	});
+
+	it("fires onAction on button click and onSelect on plain row click", () => {
+		const items = [
+			{ value: "a", label: "a", actions: [{ id: "edit", label: "Edit" }] },
+			{ value: "b", label: "b", actions: [{ id: "edit", label: "Edit" }] },
+		];
+		const list = new SelectList(items, 5, testTheme);
+		const actions: Array<[string, string]> = [];
+		const selected: string[] = [];
+		list.onAction = (item, actionId) => actions.push([item.value, actionId]);
+		list.onSelect = (item) => selected.push(item.value);
+
+		const rendered = list.render(80);
+		const buttonX = visibleIndexOf(rendered[1], "[ Edit ]");
+		list.handleMouse(mouse("press", buttonX + 1, 1));
+		list.handleMouse(mouse("click", buttonX + 1, 1));
+		assert.deepEqual(actions, [["b", "edit"]]);
+		assert.deepEqual(selected, []);
+
+		// Click on the label area selects instead.
+		list.handleMouse(mouse("press", 3, 0));
+		list.handleMouse(mouse("click", 3, 0));
+		assert.deepEqual(selected, ["a"]);
+		assert.deepEqual(actions, [["b", "edit"]]);
 	});
 });

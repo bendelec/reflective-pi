@@ -472,6 +472,9 @@ export class AgentSession {
 		this._baseToolsOverride = config.baseToolsOverride;
 		this._sessionStartEvent = config.sessionStartEvent ?? { type: "session_start", reason: "startup" };
 
+		// Restore the active profile's settings overlay (if any) before anything reads settings.
+		this.applyActiveProfileSettings();
+
 		// Always subscribe to agent events for internal handling
 		// (session persistence, extensions, auto-compaction, retry logic)
 		this._unsubscribeAgent = this.agent.subscribe(this._handleAgentEvent);
@@ -2333,6 +2336,22 @@ export class AgentSession {
 		return Object.keys(this.settingsManager.getModelProfiles()).sort();
 	}
 
+	/**
+	 * Apply the active profile's settings overlay, or clear it when no profile is
+	 * active (or the active profile was deleted). Also syncs agent state that is
+	 * snapshotted from settings (steering/follow-up modes).
+	 */
+	applyActiveProfileSettings(): void {
+		const name = this.activeModelProfile;
+		const profile = name !== undefined ? this.settingsManager.getModelProfiles()[name] : undefined;
+		const overrides = profile?.settings;
+		// Hand-edited JSON may contain a malformed overlay; ignore it rather than crash.
+		const valid = typeof overrides === "object" && overrides !== null && !Array.isArray(overrides);
+		this.settingsManager.setProfileOverrides(valid ? overrides : undefined);
+		this.agent.steeringMode = this.settingsManager.getSteeringMode();
+		this.agent.followUpMode = this.settingsManager.getFollowUpMode();
+	}
+
 	/** Resolve an exact provider/model pair from the active profile and current model registry. */
 	resolveModelTier(tier: ModelTier): Model<Api> {
 		const profile = this.activeModelProfile;
@@ -2383,8 +2402,13 @@ export class AgentSession {
 		}
 
 		const previousModel = this.model;
-		const thinkingLevel = this._getThinkingLevelForModelSwitch(model);
 		this.sessionManager.appendModelChange(model.provider, model.id, modelProfile, modelTier);
+		// Profile activation switches the settings overlay before the thinking level
+		// is resolved, so per-profile thinking overrides apply to the switch itself.
+		if (modelProfile !== undefined) {
+			this.applyActiveProfileSettings();
+		}
+		const thinkingLevel = this._getThinkingLevelForModelSwitch(model);
 		this.agent.state.model = model;
 		if (options.persist) {
 			this.settingsManager.setDefaultModelAndProvider(model.provider, model.id);

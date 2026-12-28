@@ -94,6 +94,7 @@ The dedicated history actions browse prompt history regardless of cursor positio
 | `tui.select.pageDown` | `pageDown` | Page down in list |
 | `tui.select.confirm` | `enter` | Confirm selection |
 | `tui.select.cancel` | `escape`, `ctrl+c` | Cancel selection |
+| `tui.select.action` | `right` | Trigger the selected row's action button (e.g. Edit) |
 
 #### Fullscreen
 

@@ -1,8 +1,16 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
+import type { Settings } from "./settings-manager.ts";
 
 export const MODEL_TIERS = ["high", "mid", "low"] as const;
 export type ModelTier = (typeof MODEL_TIERS)[number];
-export type ModelProfile = Record<ModelTier, string>;
+
+export interface ModelProfile {
+	high: string;
+	mid: string;
+	low: string;
+	/** Optional settings overlay applied while this profile is active. Absent keys inherit. */
+	settings?: Partial<Settings>;
+}
 
 export function isModelTier(value: unknown): value is ModelTier {
 	return MODEL_TIERS.some((tier) => value === tier);

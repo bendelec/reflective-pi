@@ -41,6 +41,7 @@ export interface Keybindings {
 	"tui.select.pageDown": true;
 	"tui.select.confirm": true;
 	"tui.select.cancel": true;
+	"tui.select.action": true;
 	// Dialog navigation
 	"tui.dialog.nextField": true;
 	"tui.dialog.previousField": true;
@@ -156,6 +157,7 @@ export const TUI_KEYBINDINGS = {
 		description: "Selection page down",
 	},
 	"tui.select.confirm": { defaultKeys: "enter", description: "Confirm selection" },
+	"tui.select.action": { defaultKeys: "right", description: "Trigger the selected row's action button" },
 	"tui.select.cancel": {
 		defaultKeys: ["escape", "ctrl+c"],
 		description: "Cancel selection",

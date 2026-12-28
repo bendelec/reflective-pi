@@ -64,11 +64,11 @@ class SettingsListField implements DialogField {
 	}
 }
 
-/** Show the settings dialog. Resolves when it closes (Escape or track dismissal). */
-export function showSettingsDialog(
+/** Show a settings-style list as a standard overlay dialog. Resolves when it closes. */
+export function showSettingsListDialog(
 	tui: TUI,
-	config: SettingsConfig,
-	callbacks: Omit<SettingsCallbacks, "onCancel">,
+	title: string,
+	createList: (onCancel: () => void) => SettingsList,
 	track?: Set<() => void>,
 ): Promise<void> {
 	return new Promise((resolve) => {
@@ -85,9 +85,9 @@ export function showSettingsDialog(
 		const dismiss = close;
 		track?.add(dismiss);
 
-		const list = createSettingsList(config, { ...callbacks, onCancel: close });
+		const list = createList(close);
 		const dialog = new Dialog({
-			title: "Settings",
+			title,
 			fields: [{ id: "settings", field: new SettingsListField(list) }],
 			theme: getDialogTheme(),
 			hideButtons: true,
@@ -102,4 +102,19 @@ export function showSettingsDialog(
 			margin: 1,
 		});
 	});
+}
+
+/** Show the settings dialog. Resolves when it closes (Escape or track dismissal). */
+export function showSettingsDialog(
+	tui: TUI,
+	config: SettingsConfig,
+	callbacks: Omit<SettingsCallbacks, "onCancel">,
+	track?: Set<() => void>,
+): Promise<void> {
+	return showSettingsListDialog(
+		tui,
+		"Settings",
+		(onCancel) => createSettingsList(config, { ...callbacks, onCancel }),
+		track,
+	);
 }

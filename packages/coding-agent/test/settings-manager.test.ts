@@ -671,4 +671,80 @@ describe("SettingsManager", () => {
 			expect(SettingsManager.create(projectDir, agentDir).getModelProfiles()).toEqual({});
 		});
 	});
+
+	describe("profile settings overlay", () => {
+		function writeScopes(global: Settings, project?: Settings): void {
+			writeFileSync(join(agentDir, "settings.json"), JSON.stringify(global));
+			if (project) {
+				writeFileSync(join(projectDir, ".pi", "settings.json"), JSON.stringify(project));
+			}
+		}
+
+		it("overrides global and project settings, deep-merging nested objects", () => {
+			writeScopes(
+				{ theme: "dark", retry: { enabled: true, maxRetries: 3 } },
+				{ theme: "project", retry: { maxRetries: 5 } },
+			);
+			const manager = SettingsManager.create(projectDir, agentDir);
+			expect(manager.getThemeSetting()).toBe("project");
+			expect(manager.getRetrySettings().maxRetries).toBe(5);
+
+			manager.setProfileOverrides({ theme: "light", retry: { baseDelayMs: 100 } });
+			expect(manager.getThemeSetting()).toBe("light");
+			// Nested merge keeps project maxRetries and adds the profile baseDelayMs.
+			expect(manager.getRetrySettings()).toMatchObject({ enabled: true, maxRetries: 5, baseDelayMs: 100 });
+		});
+
+		it("absent keys inherit; clearing the overlay restores base settings", () => {
+			writeScopes({ theme: "dark", outputPad: 0 });
+			const manager = SettingsManager.create(projectDir, agentDir);
+			manager.setProfileOverrides({ theme: "light" });
+			expect(manager.getOutputPad()).toBe(0);
+			manager.setProfileOverrides(undefined);
+			expect(manager.getThemeSetting()).toBe("dark");
+		});
+
+		it("survives save and reload, and is never persisted", async () => {
+			const settingsPath = join(agentDir, "settings.json");
+			writeScopes({ theme: "dark" });
+			const manager = SettingsManager.create(projectDir, agentDir);
+			manager.setProfileOverrides({ theme: "light" });
+
+			manager.setQuietStartup(true);
+			await manager.flush();
+			expect(manager.getThemeSetting()).toBe("light");
+			const saved = JSON.parse(readFileSync(settingsPath, "utf-8"));
+			expect(saved.theme).toBe("dark");
+			expect(saved.quietStartup).toBe(true);
+
+			await manager.reload();
+			expect(manager.getThemeSetting()).toBe("light");
+		});
+
+		it("per-run overrides apply last and survive save", async () => {
+			writeScopes({ theme: "dark" });
+			const manager = SettingsManager.create(projectDir, agentDir);
+			manager.applyOverrides({ theme: "cli" });
+			manager.setProfileOverrides({ theme: "light" });
+			expect(manager.getThemeSetting()).toBe("cli");
+			manager.setQuietStartup(true);
+			await manager.flush();
+			expect(manager.getThemeSetting()).toBe("cli");
+		});
+
+		it("getBaseSettings excludes profile and per-run overlays", () => {
+			writeScopes({ theme: "dark" }, { outputPad: 0 });
+			const manager = SettingsManager.create(projectDir, agentDir);
+			manager.setProfileOverrides({ theme: "light" });
+			manager.applyOverrides({ outputPad: 1 });
+			expect(manager.getBaseSettings()).toEqual({ theme: "dark", outputPad: 0 });
+		});
+
+		it("rejects non-object overlays", () => {
+			writeScopes({});
+			const manager = SettingsManager.create(projectDir, agentDir);
+			expect(() => manager.setProfileOverrides(["theme"] as unknown as Settings)).toThrow();
+			expect(() => manager.setProfileOverrides("light" as unknown as Settings)).toThrow();
+		});
+	});
 });

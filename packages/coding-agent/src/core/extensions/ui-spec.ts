@@ -15,6 +15,8 @@ export interface DialogSelectOption {
 	value: string;
 	label: string;
 	description?: string;
+	/** Optional action buttons rendered at the right end of the row (e.g. "Edit"). */
+	actions?: Array<{ id: string; label: string }>;
 }
 
 /**
@@ -65,6 +67,8 @@ export interface DialogSpec {
 	fields: DialogFieldSpec[];
 	okLabel?: string;
 	cancelLabel?: string;
+	/** Extra action buttons above OK/Cancel; activating one validates, then reports its id with the values. */
+	actions?: Array<{ id: string; label: string }>;
 }
 
 /** A menu: a titled list of options; choosing one resolves its value. */
