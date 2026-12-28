@@ -827,6 +827,50 @@ Each command has:
 
 **Note**: Built-in TUI commands (`/settings`, `/hotkeys`, etc.) are not included. They are handled only in interactive mode and would not execute if sent via `prompt`.
 
+## Peer channels
+
+See [Peer channels](peer-channels.md) for the feature overview. In RPC mode the accept gate is forwarded to the client as a `confirm` extension-UI request; channel state changes arrive as `peer_channels_changed` and `peer_channel_notice` events.
+
+### get_peer_channels
+
+List this session's open channels.
+
+```json
+{"type": "get_peer_channels"}
+```
+
+Response `data`: `{"sessionId": "...", "channels": [{"peerId": "...", "peerName": "...", "peerCwd": "...", "expiresAt": 1735689600000, "budgetTotal": 20, "budgetRemaining": 17, "peerOpen": true}]}`.
+
+### list_peer_sessions
+
+Enumerate live sessions with IPC sockets (self excluded), probing each for identity.
+
+```json
+{"type": "list_peer_sessions"}
+```
+
+Response `data`: `{"sessions": [{"id": "...", "name": "...", "cwd": "..."}]}`.
+
+### open_peer_channel
+
+Arm a channel toward a peer and say hello. The peer's accept gate decides whether the return channel opens.
+
+```json
+{"type": "open_peer_channel", "peerId": "01a18df6-7793-7629-8a71-6d12694f5420", "ttlMinutes": 30, "budget": 20}
+```
+
+`ttlMinutes` and `budget` are optional (defaults 30 / 20). Response `data` is a `PeerOpenResult`: `{ok: true, peerId, name, cwd, peerOpen, rearmed}` or `{ok: false, peerId, error}`. `peerOpen` is true when the peer already had a channel back to us.
+
+### close_peer_channel
+
+Close one channel, or all when `peerId` is omitted.
+
+```json
+{"type": "close_peer_channel", "peerId": "01a18df6-7793-7629-8a71-6d12694f5420"}
+```
+
+Response `data`: `{"closed": true}`.
+
 ## Model object
 
 Model commands return the complete configured model definition. Costs are in US dollars per million tokens.

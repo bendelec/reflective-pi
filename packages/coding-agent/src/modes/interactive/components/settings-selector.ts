@@ -89,6 +89,7 @@ export interface SettingsConfig {
 	warnings: WarningSettings;
 	subagentMaxParallel: number;
 	subagentTierCaps: Record<ModelTier, number | null>;
+	subagentChannelBudget: number;
 }
 
 export interface SettingsCallbacks {
@@ -119,6 +120,7 @@ export interface SettingsCallbacks {
 	onAutocompleteMaxVisibleChange: (maxVisible: number) => void;
 	onSubagentMaxParallelChange: (maxParallel: number) => void;
 	onSubagentTierCapChange: (tier: ModelTier, cap: number | null) => void;
+	onSubagentChannelBudgetChange: (budget: number) => void;
 	onQuietStartupChange: (enabled: boolean) => void;
 	onDefaultProjectTrustChange: (defaultProjectTrust: DefaultProjectTrust) => void;
 	onClearOnShrinkChange: (enabled: boolean) => void;
@@ -851,6 +853,13 @@ export function buildSettingsItems(
 				values: ["1", "2", "3", "4", "6", "8", "unlimited"],
 			};
 		}),
+		{
+			id: "subagent-channel-budget",
+			label: "Subagent channel budget",
+			description: "Total parent<->child messages per subagent job (both directions); 0 disables the channel",
+			currentValue: String(config.subagentChannelBudget ?? 10),
+			values: ["0", "5", "10", "20", "40"],
+		},
 	];
 	items.splice(terminalProgressIndex + 1, 0, ...subagentItems);
 
@@ -949,6 +958,9 @@ export function buildSettingsItems(
 				callbacks.onSubagentTierCapChange(id.slice("subagent-cap-".length) as ModelTier, tier);
 				break;
 			}
+			case "subagent-channel-budget":
+				callbacks.onSubagentChannelBudgetChange(parseInt(newValue, 10));
+				break;
 			case "fullscreen-exit-output":
 				callbacks.onFullscreenExitOutputChange(newValue as FullscreenExitOutput);
 				break;

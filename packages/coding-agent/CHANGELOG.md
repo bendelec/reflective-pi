@@ -5,6 +5,7 @@
 ### Added
 
 - Peer channels moved into the harness core: `send_to_session` tool in all modes, `/channel` builtin (id/status/open/close) with a running-session picker and clipboard copy of the peer id, and a dialog-based accept prompt with timeout/budget inputs. RPC mode gains `peer_channels_changed`/`peer_channel_notice` events and `get_peer_channels`/`list_peer_sessions`/`open_peer_channel`/`close_peer_channel` commands. Wire protocol unchanged; sessions on older binaries interoperate via the retired extension.
+- Automatic parent<->subagent channels: running subagent jobs open a channel to their parent without an accept prompt; the child's task text carries the parent id and an ask-if-unclear hint. A shared per-job message budget (`subagents.channelBudget`, default 10, 0 disables; settings UI + profile overrides) covers both directions and is enforced parent-side. Channels close on job completion/failure/cancel; readiness timeouts are non-fatal (job runs without a channel, with a diagnostic).
 
 ### Removed
 

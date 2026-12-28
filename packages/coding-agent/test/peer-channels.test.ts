@@ -302,6 +302,38 @@ test("dispose removes the owned socket", async () => {
 	expect(existsSync(sockPath)).toBe(false);
 });
 
+test("shared budget: egress decrements the local counter and reports it", async () => {
+	const dir = tempAgentDir();
+	const a = makeService(dir, "session-a", { name: "Alpha" });
+	const b = makeService(dir, "session-b", { name: "Beta" });
+	await a.service.start();
+	await b.service.start();
+	// B arms back first (the subagent child's implicit arm), then A opens shared.
+	b.service.arm("session-a", 30, 20);
+	const opened = await a.service.open("session-b", 30, 2, { sharedBudget: true });
+	expect(opened).toMatchObject({ ok: true, peerOpen: true });
+
+	const first = await a.service.send("session-b", "one");
+	expect(first).toMatchObject({ ok: true, budgetRemaining: 1 });
+	expect(a.service.list()[0].budgetRemaining).toBe(1);
+	const second = await a.service.send("session-b", "two");
+	expect(second).toMatchObject({ ok: true, budgetRemaining: 0 });
+	const third = await a.service.send("session-b", "three");
+	expect(third.ok).toBe(false);
+	if (!third.ok) expect(third.error).toContain("both directions");
+});
+
+test("shared budget: failed delivery refunds the egress decrement", async () => {
+	const dir = tempAgentDir();
+	const a = makeService(dir, "session-a");
+	await a.service.start();
+	// Armed toward a peer with no socket: the wire write fails.
+	a.service.arm("session-gone", 30, 2, undefined, undefined, { sharedBudget: true });
+	const result = await a.service.send("session-gone", "lost");
+	expect(result.ok).toBe(false);
+	expect(a.service.list()[0].budgetRemaining).toBe(2);
+});
+
 test("send tool reports delivery and failure", async () => {
 	const dir = tempAgentDir();
 	const a = makeService(dir, "session-a", { name: "Alpha" });

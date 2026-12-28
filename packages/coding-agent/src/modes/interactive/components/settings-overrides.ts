@@ -55,6 +55,7 @@ const OVERRIDE_PATHS: Record<string, readonly string[]> = {
 	"subagent-cap-high": ["subagents", "maxParallelPerTier", "high"],
 	"subagent-cap-mid": ["subagents", "maxParallelPerTier", "mid"],
 	"subagent-cap-low": ["subagents", "maxParallelPerTier", "low"],
+	"subagent-channel-budget": ["subagents", "channelBudget"],
 };
 
 const EXCLUDED_IDS = new Set(["cache-warming-mode", "default-project-trust"]);
@@ -157,6 +158,7 @@ export function createProfileOverridesList(options: ProfileOverridesListOptions)
 		onAutocompleteMaxVisibleChange: (maxVisible) => write(OVERRIDE_PATHS["autocomplete-max-visible"]!, maxVisible),
 		onSubagentMaxParallelChange: (maxParallel) => write(OVERRIDE_PATHS["subagent-max-parallel"]!, maxParallel),
 		onSubagentTierCapChange: (tier, cap) => write(OVERRIDE_PATHS[`subagent-cap-${tier}`]!, cap),
+		onSubagentChannelBudgetChange: (budget) => write(OVERRIDE_PATHS["subagent-channel-budget"]!, budget),
 		onQuietStartupChange: (enabled) => write(OVERRIDE_PATHS["quiet-startup"]!, enabled),
 		onDefaultProjectTrustChange: () => {}, // excluded: global-only setting
 		onClearOnShrinkChange: (enabled) => write(OVERRIDE_PATHS["clear-on-shrink"]!, enabled),

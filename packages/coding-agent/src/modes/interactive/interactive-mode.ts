@@ -4851,6 +4851,9 @@ export class InteractiveMode {
 				onSubagentTierCapChange: (tier, cap) => {
 					this.settingsManager.setSubagentTierCap(tier, cap);
 				},
+				onSubagentChannelBudgetChange: (budget) => {
+					this.settingsManager.setSubagentChannelBudget(budget);
+				},
 				onClearOnShrinkChange: (enabled) => {
 					this.settingsManager.setClearOnShrink(enabled);
 					this.ui.setClearOnShrink(enabled);
@@ -4930,6 +4933,7 @@ export class InteractiveMode {
 				mid: settings.getSubagentSettings()?.maxParallelPerTier?.mid ?? null,
 				low: settings.getSubagentSettings()?.maxParallelPerTier?.low ?? null,
 			},
+			subagentChannelBudget: settings.getSubagentSettings()?.channelBudget ?? 10,
 		};
 	}
 

@@ -13,6 +13,7 @@ This reference lists user-configurable settings, their types, defaults, and purp
 | `modelProfiles` | object | None | User-level named [model tier profiles](models.md#model-tier-profiles). Each maps `high`, `mid`, and `low` to exact `provider/modelId` strings. |
 | `subagents.maxParallel` | number | `2` | Global cap on concurrently running [subagents](prompt-templates.md#run-templates-as-subagents). Overridable per model profile. |
 | `subagents.maxParallelPerTier` | object | None | Optional per-tier caps (`high`, `mid`, `low`); `null` or absent means unlimited within the global cap. Overridable per model profile. |
+| `subagents.channelBudget` | number | `10` | Total parent<->child messages per subagent job across both directions; `0` disables the automatic channel. Overridable per model profile. |
 | `defaultThinkingLevel` | `"off" \| "minimal" \| "low" \| "medium" \| "high" \| "xhigh" \| "max"` | `"medium"` | Startup thinking level. |
 | `modelThinkingLevels` | object | None | Per-model startup thinking levels keyed by exact `provider/modelId`. |
 | `thinkingBudgets` | object | Built-in budgets | Token budgets for `minimal`, `low`, `medium`, and `high` thinking levels. |

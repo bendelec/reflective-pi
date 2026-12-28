@@ -36,6 +36,10 @@
               "path": "sessions.md"
             },
             {
+              "title": "Peer Channels",
+              "path": "peer-channels.md"
+            },
+            {
               "title": "Run Pi Safely",
               "path": "security.md"
             },

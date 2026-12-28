@@ -1456,6 +1456,14 @@ export class SettingsManager {
 		this.save();
 	}
 
+	/** Total parent<->child messages per job (both directions); 0 disables the channel. */
+	setSubagentChannelBudget(budget: number): void {
+		this.globalSettings.subagents ??= {};
+		this.globalSettings.subagents.channelBudget = Math.max(0, Math.floor(budget));
+		this.markModified("subagents", "channelBudget");
+		this.save();
+	}
+
 	getOutputPad(): 0 | 1 {
 		return this.settings.outputPad === 0 ? 0 : 1;
 	}

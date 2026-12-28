@@ -47,6 +47,11 @@ export interface PeerChannel {
 	budgetRemaining: number;
 	/** True once the peer has armed its own channel back to us (hello/send proves it). */
 	peerOpen?: boolean;
+	/**
+	 * Parent-side subagent job channel: one counter covers BOTH directions
+	 * (incoming sends and local send() egress decrement the same budget).
+	 */
+	sharedBudget?: boolean;
 }
 
 export interface PeerMessageDetails {
@@ -205,7 +210,14 @@ export class PeerChannelService {
 	}
 
 	/** Arm (or re-arm) a channel toward a peer. Public for the parent-child auto-open path. */
-	arm(peerId: string, ttlMinutes: number, budget: number, peerName?: string, peerCwd?: string): PeerChannel {
+	arm(
+		peerId: string,
+		ttlMinutes: number,
+		budget: number,
+		peerName?: string,
+		peerCwd?: string,
+		opts?: { sharedBudget?: boolean },
+	): PeerChannel {
 		const channel: PeerChannel = {
 			peerId,
 			peerName: peerName ?? this.channels.get(peerId)?.peerName,
@@ -213,6 +225,7 @@ export class PeerChannelService {
 			expiresAt: Date.now() + ttlMinutes * 60_000,
 			budgetTotal: budget,
 			budgetRemaining: budget,
+			sharedBudget: opts?.sharedBudget,
 		};
 		this.channels.set(peerId, channel);
 		return channel;
@@ -384,8 +397,10 @@ export class PeerChannelService {
 		if (req.type === "hello") {
 			const channel = this.channels.get(req.from.id);
 			const channelOpen = channel !== undefined && isChannelActive(channel);
-			if (channelOpen) {
+			if (channelOpen && channel) {
 				// A hello means the peer armed its channel toward us.
+				channel.peerName ??= req.from.name;
+				channel.peerCwd ??= req.from.cwd;
 				this.markPeerOpen(req.from.id);
 			} else {
 				void this.promptIncomingAccept(req.from, req.propose);
@@ -409,7 +424,9 @@ export class PeerChannelService {
 		if (channel.budgetRemaining <= 0) {
 			return {
 				ok: false,
-				error: "channel budget exhausted; the receiving human must re-arm with /channel open <sender-id>",
+				error: channel.sharedBudget
+					? `subagent job message budget exhausted (${channel.budgetTotal} total across both directions). Do not retry; finish the task and put open questions in your final result.`
+					: "channel budget exhausted; the receiving human must re-arm with /channel open <sender-id>",
 			};
 		}
 
@@ -437,7 +454,9 @@ export class PeerChannelService {
 
 		if (channel.budgetRemaining === 0) {
 			this.deps.notify?.(
-				`peer-channel: budget from ${req.from.name} exhausted. Re-arm with /channel open ${req.from.id}`,
+				channel.sharedBudget
+					? `peer-channel: subagent job message budget with ${req.from.name} exhausted (${channel.budgetTotal} total).`
+					: `peer-channel: budget from ${req.from.name} exhausted. Re-arm with /channel open ${req.from.id}`,
 				"warning",
 			);
 		}
@@ -532,9 +551,14 @@ export class PeerChannelService {
 	}
 
 	/** Arm toward a peer and say hello. */
-	async open(peerId: string, ttlMinutes: number, budget: number): Promise<PeerOpenResult> {
+	async open(
+		peerId: string,
+		ttlMinutes: number,
+		budget: number,
+		opts?: { sharedBudget?: boolean },
+	): Promise<PeerOpenResult> {
 		const rearmed = this.channels.has(peerId);
-		const channel = this.arm(peerId, ttlMinutes, budget);
+		const channel = this.arm(peerId, ttlMinutes, budget, undefined, undefined, opts);
 		const response = await this.requestPeer(
 			peerId,
 			{ type: "hello", from: this.selfIdentity(), propose: { ttlMinutes, budget } },
@@ -592,17 +616,41 @@ export class PeerChannelService {
 					"If none matches, the user must run /channel open here and the peer must accept.",
 			};
 		}
+		// Shared job budget: the parent's counter is authoritative for both
+		// directions. Decrement before the wire write; refund if delivery fails.
+		if (channel.sharedBudget) {
+			if (channel.budgetRemaining <= 0) {
+				return {
+					ok: false,
+					error:
+						`Subagent job message budget exhausted (${channel.budgetTotal} total across both directions). ` +
+						"The child should finish and put open questions in its final result.",
+				};
+			}
+			channel.budgetRemaining -= 1;
+			this.changed();
+		}
 		const response = await this.requestPeer(
 			peerId,
 			{ type: "send", from: this.selfIdentity(), text },
 			SEND_TIMEOUT_MS,
 			signal,
 		);
-		if (!response.ok) return { ok: false, error: response.error };
+		if (!response.ok) {
+			if (channel.sharedBudget) {
+				channel.budgetRemaining = Math.min(channel.budgetTotal, channel.budgetRemaining + 1);
+				this.changed();
+			}
+			return { ok: false, error: response.error };
+		}
 		if (response.kind !== "send") return { ok: false, error: "unexpected peer response" };
 		// Delivery proves the peer's channel toward us is open.
 		this.markPeerOpen(peerId);
-		return { ok: true, peerName: channel.peerName ?? peerId, budgetRemaining: response.budgetRemaining };
+		return {
+			ok: true,
+			peerName: channel.peerName ?? peerId,
+			budgetRemaining: channel.sharedBudget ? channel.budgetRemaining : response.budgetRemaining,
+		};
 	}
 
 	/**

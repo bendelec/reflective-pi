@@ -24,6 +24,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import type { ToolDefinition } from "./extensions/types.ts";
 import { isModelTier, type ModelTier } from "./model-profiles.ts";
+import type { PeerChannelService } from "./peer-channels.ts";
 import type { PromptTemplate } from "./prompt-templates.ts";
 import { SubagentActivity } from "./subagent-activity.ts";
 
@@ -31,8 +32,18 @@ export const DEFAULT_SUBAGENT_MAX_PARALLEL = 2;
 export const SUBAGENT_MAX_DEPTH = 2;
 /** Env var carrying the child's delegation depth (children at MAX_DEPTH get no tools). */
 export const SUBAGENT_DEPTH_ENV = "PI_SUBAGENT_DEPTH";
+/** Env var carrying the spawning session's id; the child arms a channel back to it. */
+export const SUBAGENT_PARENT_ENV = "PI_SUBAGENT_PARENT_ID";
+/** Env var carrying the shared parent<->child message budget for this job. */
+export const SUBAGENT_CHANNEL_BUDGET_ENV = "PI_SUBAGENT_CHANNEL_BUDGET";
 /** Env var read by the workspace sampling-child extension; name kept for compatibility. */
 export const TEMPLATE_SAMPLING_ENV = "PI_WORKSPACE_TEMPLATE_SAMPLING";
+/** Default total messages per job across BOTH directions; 0 disables the channel. */
+export const DEFAULT_SUBAGENT_CHANNEL_BUDGET = 10;
+/** Job channels are closed explicitly on job end; the TTL is only a crash safety net. */
+export const SUBAGENT_CHANNEL_TTL_MINUTES = 24 * 60;
+const CHANNEL_ARM_TIMEOUT_MS = 10_000;
+const CHANNEL_ARM_RETRY_MS = 150;
 
 const THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
@@ -41,6 +52,8 @@ export interface SubagentSettings {
 	maxParallel?: number;
 	/** Optional per-tier caps. null or absent = unlimited within the global cap. */
 	maxParallelPerTier?: Partial<Record<ModelTier, number | null>>;
+	/** Total parent<->child messages per job (both directions). Default 10; 0 disables. */
+	channelBudget?: number;
 }
 
 export type SubagentJobState =
@@ -62,6 +75,8 @@ export interface SubagentJob {
 	readonly activity: SubagentActivity;
 	startedAt: number;
 	result?: string;
+	/** Child session id once the parent<->child channel is armed. */
+	channelPeerId?: string;
 }
 
 /** Read-only job info for the live viewer. */
@@ -100,6 +115,10 @@ export interface SubagentServiceDeps {
 	) => Promise<void>;
 	/** Notify the UI that job occupancy changed (status line refresh). */
 	onJobsChanged?: () => void;
+	/** The session's peer-channel service; enables automatic parent<->child channels. */
+	getPeerChannels?: () => PeerChannelService | undefined;
+	/** Test override for the channel readiness deadline. */
+	channelArmTimeoutMs?: number;
 	/** Test override; production resolves the running executable. */
 	executable?: string;
 }
@@ -234,6 +253,7 @@ function runChild(
 	task: string,
 	cwd: string,
 	depth: number,
+	extraEnv: Record<string, string> | undefined,
 	signal: AbortSignal,
 	activity: SubagentActivity,
 ): Promise<ChildRunResult> {
@@ -257,7 +277,7 @@ function runChild(
 			args.splice(noExtIdx, 0, "--extension", extension);
 		}
 
-		const env: NodeJS.ProcessEnv = { ...process.env, [SUBAGENT_DEPTH_ENV]: String(depth) };
+		const env: NodeJS.ProcessEnv = { ...process.env, [SUBAGENT_DEPTH_ENV]: String(depth), ...extraEnv };
 		// A child that delegates again must not inherit its parent's prompt settings.
 		delete env[TEMPLATE_SAMPLING_ENV];
 		if (sampling) env[TEMPLATE_SAMPLING_ENV] = JSON.stringify(sampling);
@@ -393,6 +413,53 @@ export class SubagentService {
 
 	private capLabel(cap: number): string {
 		return cap === Infinity ? "unlimited" : String(cap);
+	}
+
+	/** Total per-job message budget across both directions; 0 disables the channel. */
+	private channelBudget(): number {
+		const value = this.deps.getSettings()?.channelBudget;
+		if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return value;
+		return DEFAULT_SUBAGENT_CHANNEL_BUDGET;
+	}
+
+	/**
+	 * Arm the parent side of the parent<->child channel once the child's session
+	 * id is known and its socket responds. The child arms its side from env at
+	 * startup, so open() finds an armed peer and no human accept is involved.
+	 * Readiness failure is non-fatal: the job runs without a channel.
+	 */
+	private async armChildChannel(job: SubagentJob, budget: number, state: { stopped: boolean }): Promise<void> {
+		const peerChannels = this.deps.getPeerChannels?.();
+		if (!peerChannels) return;
+		const deadline = Date.now() + (this.deps.channelArmTimeoutMs ?? CHANNEL_ARM_TIMEOUT_MS);
+		let attempted: string | undefined;
+		try {
+			while (!state.stopped && !job.controller.signal.aborted && Date.now() < deadline) {
+				const childId = job.activity.sessionId;
+				if (childId) {
+					attempted = childId;
+					const result = await peerChannels.open(childId, SUBAGENT_CHANNEL_TTL_MINUTES, budget, {
+						sharedBudget: true,
+					});
+					if (state.stopped || job.controller.signal.aborted) return;
+					if (result.ok && result.peerOpen) {
+						job.channelPeerId = childId;
+						job.activity.addStatus(`Parent channel open (shared budget ${budget})`);
+						this.deps.onJobsChanged?.();
+						return;
+					}
+				}
+				await new Promise((resolve) => setTimeout(resolve, CHANNEL_ARM_RETRY_MS));
+			}
+			if (!state.stopped && !job.controller.signal.aborted) {
+				job.activity.addDiagnostic(
+					"Parent<->child channel not established before the readiness deadline; job runs without it.",
+				);
+			}
+		} finally {
+			// open() arms before the hello; drop the record unless we fully succeeded.
+			if (!job.channelPeerId && attempted) peerChannels.close(attempted);
+		}
 	}
 
 	/** One-line occupancy summary used in spawn results and status injection. */
@@ -626,6 +693,27 @@ export class SubagentService {
 		}
 
 		void (async () => {
+			const budget = this.channelBudget();
+			const peerChannels = this.deps.getPeerChannels?.();
+			const channelEnabled = budget > 0 && peerChannels !== undefined;
+			const channelState = { stopped: false };
+			let childTask = task;
+			let extraEnv: Record<string, string> | undefined;
+			let armPromise: Promise<void> | undefined;
+			if (channelEnabled && peerChannels) {
+				extraEnv = {
+					[SUBAGENT_PARENT_ENV]: peerChannels.sessionId,
+					[SUBAGENT_CHANNEL_BUDGET_ENV]: String(budget),
+				};
+				childTask =
+					`${task}\n\n---\n` +
+					`Parent channel: if something is unclear, ask your parent session via send_to_session ` +
+					`with peer: "${peerChannels.sessionId}". A shared budget of ${budget} messages total ` +
+					`(both directions) applies; keep questions short and batched. If send_to_session fails ` +
+					`(channel not established or budget exhausted), do not retry — finish the task as best ` +
+					`you can and put open questions in your final result.`;
+				armPromise = this.armChildChannel(job, budget, channelState);
+			}
 			let resultText: string;
 			try {
 				const result = await runChild(
@@ -636,9 +724,10 @@ export class SubagentService {
 					providerExtension,
 					samplingExtension,
 					promptBody,
-					task,
+					childTask,
 					this.deps.cwd,
 					this.depth + 1,
+					extraEnv,
 					job.controller.signal,
 					job.activity,
 				);
@@ -655,6 +744,13 @@ export class SubagentService {
 			} catch (err) {
 				job.state = job.controller.signal.aborted ? "cancelled" : "failed";
 				resultText = `Subagent ${job.id} ("${job.prompt}") ${job.state}: ${err instanceof Error ? err.message : String(err)}`;
+			} finally {
+				channelState.stopped = true;
+				await armPromise;
+				if (job.channelPeerId) {
+					this.deps.getPeerChannels?.()?.close(job.channelPeerId);
+					job.channelPeerId = undefined;
+				}
 			}
 
 			this.pump();
@@ -763,6 +859,7 @@ export function createSubagentToolDefinitions(service: SubagentService): ToolDef
 			"Templates bind a model via tier (high/mid/low of the active profile) or an explicit model id. Use the right tier per task: low for routine work, high for architecture/design.",
 			"Keep each task focused — one chapter, one module, one review pass; don't batch unrelated work. Give concurrent subagents separate file scopes to avoid conflicting edits.",
 			"Results arrive automatically as a later turn; do not poll or redo the same task. Queued is normal, not an error: the spawn result explains why and the queue position. Cancel stale queued jobs with subagent_cancel so they don't block the tier.",
+			"Running jobs get an automatic channel to their child: the child can ask you questions via send_to_session (peer id in its messages). A small shared message budget applies per job across both directions; answer briefly. When it runs out, the child finishes and puts open questions in its result.",
 		],
 		parameters: SUBAGENT_PARAMETERS,
 		executionMode: "parallel",

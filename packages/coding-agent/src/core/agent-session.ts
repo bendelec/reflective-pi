@@ -142,7 +142,16 @@ import {
 import type { CacheWarmingMode, SettingsManager } from "./settings-manager.ts";
 import type { SlashCommandInfo } from "./slash-commands.ts";
 import { createSyntheticSourceInfo, type SourceInfo } from "./source-info.ts";
-import { createSubagentToolDefinitions, SUBAGENT_DEPTH_ENV, SUBAGENT_MAX_DEPTH, SubagentService } from "./subagents.ts";
+import {
+	createSubagentToolDefinitions,
+	DEFAULT_SUBAGENT_CHANNEL_BUDGET,
+	SUBAGENT_CHANNEL_BUDGET_ENV,
+	SUBAGENT_CHANNEL_TTL_MINUTES,
+	SUBAGENT_DEPTH_ENV,
+	SUBAGENT_MAX_DEPTH,
+	SUBAGENT_PARENT_ENV,
+	SubagentService,
+} from "./subagents.ts";
 import {
 	buildSystemPrompt,
 	buildSystemPromptSections,
@@ -4082,6 +4091,7 @@ export class AgentSession {
 					getProviderExtensionPath: (provider) => this._extensionRunner.getProviderExtensionPath(provider),
 					sendCustomMessage: (message, options) => this.sendCustomMessage(message, options),
 					onJobsChanged: () => this._emit({ type: "subagents_changed" }),
+					getPeerChannels: () => this._peerChannelService,
 				},
 				subagentDepth,
 			);
@@ -4108,8 +4118,21 @@ export class AgentSession {
 		});
 		this._peerChannelService = peerService;
 		void peerService.start().then((result) => {
-			if (!result.ok && this._peerChannelService === peerService) {
+			if (this._peerChannelService !== peerService) return;
+			if (!result.ok) {
 				this._emit({ type: "peer_channel_notice", text: `peer-channel: ${result.error}`, level: "error" });
+				return;
+			}
+			// Subagent child: implicitly arm the return channel toward the spawning
+			// session (no human accept). The parent says hello once our socket is
+			// up; until then an early hello finds no channel and is ignored here
+			// (headless modes have no accept gate), and the parent retries.
+			const parentId = process.env[SUBAGENT_PARENT_ENV];
+			if (parentId && parentId !== this.sessionId) {
+				const rawBudget = Number.parseInt(process.env[SUBAGENT_CHANNEL_BUDGET_ENV] ?? "", 10);
+				const budget =
+					Number.isSafeInteger(rawBudget) && rawBudget > 0 ? rawBudget : DEFAULT_SUBAGENT_CHANNEL_BUDGET;
+				peerService.arm(parentId, SUBAGENT_CHANNEL_TTL_MINUTES, budget);
 			}
 		});
 		const peerToolNames: string[] = [];
