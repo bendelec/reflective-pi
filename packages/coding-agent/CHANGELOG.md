@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.90.0] - 2026-12-07
+
 ### Added
 
 - Dialog framework in `pi-tui`: `Dialog` container (border, title, button row, internal scrolling) with `TextField`, `SelectField`, and `ToggleField` components, Tab/Shift+Tab focus cycling via configurable keybindings, and mouse support through the overlay dispatch.
