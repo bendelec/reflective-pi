@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.95.0] - 2026-12-31
+
+### Added
+
+- Dynamic model discovery: Qwen Token Plan (all variants), OpenAI Codex, and Venice fetch their catalogs from live provider endpoints (`refreshModels`), with a 15-minute TTL, force-refresh support, and the persisted cache as offline baseline. Shared discovery helpers apply conservative defaults (256k context / 32k output) when endpoint metadata is minimal.
+- Venice built-in provider (`VENICE_API_KEY`), purely dynamic with full `model_spec` metadata mapping.
+- `authoritativeModels` provider option: a discovered catalog fully replaces the static baseline instead of merging, so stale IDs disappear.
+- Models store entries record `checkedAt` and a throttled `lastUsed` timestamp for cache retention decisions.
+
 ## [0.87.1] - 2026-09-22
 
 ### Added
