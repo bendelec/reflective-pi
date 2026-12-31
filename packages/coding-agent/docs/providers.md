@@ -19,6 +19,21 @@ Run `/logout` and select a provider to remove its stored credential. This does n
 
 Radius authentication uses its gateway catalog and caches refreshed model metadata for later offline startup. A custom Radius gateway configured in `models.json` uses its own catalog rather than inheriting the public `radius.pi.dev` catalog.
 
+## Dynamic model discovery
+
+Several providers discover their model catalog from the provider's live model endpoint instead of a shipped static list:
+
+- **Qwen Token Plan** (all variants): paginated `/models`; the endpoint is authoritative for availability. Missing metadata is enriched from the public OpenRouter catalog (never forwarding your credentials), then conservative defaults.
+- **OpenAI Codex**: account-scoped catalog with client-version negotiation; hidden/unusable models are filtered.
+- **Venice**: `/models` with full `model_spec` metadata (context, output, vision, reasoning, pricing).
+
+Semantics:
+
+- Live catalogs are **authoritative**: models the endpoint no longer lists disappear. The persisted cache from your previous run is the offline baseline; a failed refresh retains known models.
+- When endpoint metadata is minimal, conservative defaults apply (256k context / 32k output). `models.json` overrides always have final precedence.
+- Catalogs refresh at session startup (15-minute freshness window) unless `PI_OFFLINE` is set. `/models` shows per-provider status; `/models refresh [provider]` forces re-discovery.
+- The cold cache is bounded: entries are kept for providers used within the last 30 days or currently configured with credentials; stale unconfigured entries are evicted at startup.
+
 ## Use an API key from the environment
 
 Environment variables are useful in CI and anywhere Pi should not store the key. Set the variable before starting Pi:

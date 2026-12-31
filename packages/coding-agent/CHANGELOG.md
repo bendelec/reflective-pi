@@ -2,10 +2,23 @@
 
 ## [Unreleased]
 
+## [0.95.0] - 2026-12-31
+
 ### Added
 
 - Peer channels moved into the harness core: `send_to_session` tool in all modes, `/channel` builtin (id/status/open/close) with a running-session picker and clipboard copy of the peer id, and a dialog-based accept prompt with timeout/budget inputs. RPC mode gains `peer_channels_changed`/`peer_channel_notice` events and `get_peer_channels`/`list_peer_sessions`/`open_peer_channel`/`close_peer_channel` commands. Wire protocol unchanged; sessions on older binaries interoperate via the retired extension.
-- Automatic parent<->subagent channels: running subagent jobs open a channel to their parent without an accept prompt; the child's task text carries the parent id and an ask-if-unclear hint. A shared per-job message budget (`subagents.channelBudget`, default 10, 0 disables; settings UI + profile overrides) covers both directions and is enforced parent-side. Channels close on job completion/failure/cancel; readiness timeouts are non-fatal (job runs without a channel, with a diagnostic).
+- Automatic parent<->subagent channels: running subagent jobs open a channel to their parent without an accept prompt. The channel is an emergency fallback for genuinely blocking ambiguity, not a coordination tool: parents are guided to write self-contained instructions, and the child's task text carries the parent id plus rules to prefer stating assumptions over asking. A shared per-job message budget (`subagents.channelBudget`, default 10, 0 disables; settings UI + profile overrides) covers both directions and is enforced parent-side. Channels close on job completion/failure/cancel; readiness timeouts are non-fatal (job runs without a channel, with a diagnostic).
+- Dynamic model discovery in core: Qwen Token Plan (all three variants), OpenAI Codex, and Venice now discover their catalogs from the provider's live model endpoint. Live catalogs are authoritative (stale IDs disappear); the persisted cache from the previous run is the offline baseline. Conservative defaults (256k context / 32k output) apply when endpoint metadata is minimal; `models.json` overrides keep final precedence. Venice is a new built-in provider (`VENICE_API_KEY`).
+- `/models [refresh [provider]]`: per-provider catalog status (model counts, last check) and forced re-discovery.
+- Bounded cold cache: cached catalogs are retained for providers used within 30 days or currently configured; stale unconfigured entries are evicted at startup. Actual model use records a throttled `lastUsed` timestamp in the models store.
+
+### Changed
+
+- `/models` labels each provider's model source (dynamic with last-check timestamp, custom from models.json, discovery pending, extension-provided, static catalog); `/models refresh [provider]` reports per-provider success or failure instead of silently re-listing, and explains when a provider has no dynamic discovery.
+
+### Fixed
+
+- The `/channel open` session picker no longer lists subagent child sessions (children advertise a `subagent` flag in their IPC info probe).
 
 ### Removed
 

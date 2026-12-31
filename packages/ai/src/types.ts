@@ -42,6 +42,7 @@ export type KnownProvider =
 	| "azure-openai-responses"
 	| "openai-codex"
 	| "radius"
+	| "venice"
 	| "nvidia"
 	| "deepseek"
 	| "github-copilot"

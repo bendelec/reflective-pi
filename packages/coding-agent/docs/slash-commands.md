@@ -11,6 +11,7 @@ Extensions, prompt templates, and skills can add commands. The command menu in P
 | `/settings` | Open settings |
 | `/model [provider/model]` | Select a model |
 | `/subagents` | Manage async subagents: attach live view, cancel, show results |
+| `/models [refresh [provider]]` | Dynamic catalog status; force model re-discovery |
 | `/thinking [level]` | Set the thinking level |
 | `/scoped-models` | Configure the models used by interactive cycling |
 | `/login [provider]` | Add provider authentication |

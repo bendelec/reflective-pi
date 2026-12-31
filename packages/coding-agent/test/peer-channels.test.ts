@@ -17,6 +17,7 @@ import {
 	type PeerChannelServiceDeps,
 	type PeerIdentity,
 } from "../src/core/peer-channels.ts";
+import { SUBAGENT_PARENT_ENV } from "../src/core/subagents.ts";
 
 const dirs: string[] = [];
 const services: PeerChannelService[] = [];
@@ -275,6 +276,25 @@ test("listLiveSessions probes identity and skips dead sockets", async () => {
 
 	const sessions = await a.service.listLiveSessions();
 	expect(sessions).toEqual([{ id: "session-b", name: "Beta", cwd: "/projects/beta" }]);
+});
+
+test("listLiveSessions excludes subagent children", async () => {
+	const dir = tempAgentDir();
+	const a = makeService(dir, "session-a", { name: "Alpha", cwd: "/projects/alpha" });
+	const b = makeService(dir, "session-b", { name: "Beta", cwd: "/projects/beta" });
+	await a.service.start();
+	await b.service.start();
+	// Both services share this process; the env var makes every info responder
+	// report as a subagent child, which is exactly what a spawned child does.
+	const previous = process.env[SUBAGENT_PARENT_ENV];
+	process.env[SUBAGENT_PARENT_ENV] = "session-parent";
+	try {
+		expect(await a.service.listLiveSessions()).toEqual([]);
+	} finally {
+		if (previous === undefined) delete process.env[SUBAGENT_PARENT_ENV];
+		else process.env[SUBAGENT_PARENT_ENV] = previous;
+	}
+	expect((await a.service.listLiveSessions()).map((s) => s.id)).toEqual(["session-b"]);
 });
 
 test("close removes one or all channels", async () => {

@@ -3065,6 +3065,12 @@ export class InteractiveMode {
 				await this.handleSubagentsCommand();
 				return;
 			}
+			if (text === "/models" || text.startsWith("/models ")) {
+				const args = text.startsWith("/models ") ? text.slice("/models".length).trim() : "";
+				this.editor.setText("");
+				await this.handleModelsCommand(args);
+				return;
+			}
 			if (text === "/channel" || text.startsWith("/channel ")) {
 				const args = text.startsWith("/channel ") ? text.slice("/channel".length).trim() : "";
 				this.editor.setText("");
@@ -5189,6 +5195,77 @@ export class InteractiveMode {
 			}
 			// Reopen the menu with fresh job state after each action.
 		}
+	}
+
+	/** Dynamic catalog status: /models [refresh [provider]]. */
+	private async handleModelsCommand(args: string): Promise<void> {
+		const tokens = args.trim().split(/\s+/).filter(Boolean);
+		const runtime = this.session.modelRuntime;
+		const formatEntry = (entry: Awaited<ReturnType<typeof runtime.catalogStatus>>[number]): string => {
+			const custom = entry.customCount > 0 ? ` (+${entry.customCount} from models.json)` : "";
+			const detail =
+				entry.source === "dynamic"
+					? `checked ${new Date(entry.checkedAt!).toISOString()}${custom}`
+					: entry.source === "custom"
+						? "custom (models.json)"
+						: entry.source === "discovery"
+							? "discovery pending"
+							: entry.source === "extension"
+								? "extension-provided"
+								: "static catalog";
+			return `${entry.providerId}: ${entry.modelCount} models, ${detail}`;
+		};
+		if (tokens[0] === "refresh") {
+			const providerId = tokens[1];
+			if (providerId) {
+				const provider = runtime.getProvider(providerId);
+				if (!provider) {
+					this.showWarning(`Unknown provider: ${providerId}`);
+					return;
+				}
+				if (!provider.refreshModels) {
+					this.showStatus(
+						`${providerId} has no dynamic discovery; its models come from models.json or the static catalog.`,
+					);
+					return;
+				}
+			}
+			const result = await runtime.refresh({ providers: providerId ? [providerId] : undefined, force: true });
+			if (result.aborted) {
+				this.showWarning("Model refresh aborted.");
+				return;
+			}
+			const status = await runtime.catalogStatus();
+			if (providerId) {
+				const error = result.errors.get(providerId);
+				if (error) {
+					this.showWarning(`${providerId}: refresh failed, retaining known models (${error.message})`);
+					return;
+				}
+				const entry = status.find((candidate) => candidate.providerId === providerId);
+				this.showStatus(entry ? `Refreshed ${formatEntry(entry)}` : `Refreshed ${providerId}: no models returned.`);
+				return;
+			}
+			const refreshed = status.filter((entry) => entry.source === "dynamic");
+			const summary =
+				`Refreshed ${refreshed.length} provider(s)` +
+				(result.errors.size > 0 ? `, ${result.errors.size} failed (known models retained)` : "") +
+				":\n" +
+				status.map(formatEntry).join("\n");
+			if (result.errors.size > 0) this.showWarning(summary);
+			else this.showStatus(summary);
+			return;
+		}
+		if (tokens.length > 0) {
+			this.showWarning("Usage: /models [refresh [provider]]");
+			return;
+		}
+		const status = await runtime.catalogStatus();
+		if (status.length === 0) {
+			this.showStatus("No model catalogs available.");
+			return;
+		}
+		this.showStatus(status.map(formatEntry).join("\n"));
 	}
 
 	/** Peer channel management: /channel [id|status|open [peer-id] [--ttl min] [--budget n]|close [peer-id]]. */

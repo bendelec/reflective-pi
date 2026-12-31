@@ -61,7 +61,11 @@ describe("builtin providers", () => {
 
 		for (const provider of providers) {
 			const list = models.getModels(provider.id);
-			expect(list.length).toBeGreaterThan(0);
+			// Purely dynamic providers (e.g. venice) are empty before the first refresh.
+			if (list.length === 0) {
+				expect(provider.refreshModels).toBeDefined();
+				continue;
+			}
 			expect(list.every((m) => m.provider === provider.id)).toBe(true);
 		}
 		expect(getBuiltinModel("radius", "balanced")).toMatchObject({

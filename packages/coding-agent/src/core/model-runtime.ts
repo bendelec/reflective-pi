@@ -126,6 +126,11 @@ function mergeHeaders(
 }
 
 /** Configured pi-ai Models collection used by coding-agent and SDK consumers. */
+/** Cached dynamic catalogs are kept for providers used within this window (or configured). */
+export const PROVIDER_CACHE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+/** Minimum interval between lastUsed store writes per provider. */
+const USAGE_MARK_INTERVAL_MS = 60 * 60 * 1000;
+
 export class ModelRuntime implements Models {
 	private readonly models: MutableModels;
 	private readonly credentials: RuntimeCredentials;
@@ -135,6 +140,7 @@ export class ModelRuntime implements Models {
 	private readonly extensionProviders = new Map<string, ProviderConfigInput>();
 	private readonly compositionErrors = new Map<string, string>();
 	private readonly modelsPath: string | undefined;
+	private readonly modelsStore: ModelsStore;
 	private readonly modelNetworkEnabled: boolean;
 	private config: ModelConfig;
 	private snapshot: ModelRuntimeSnapshot = {
@@ -161,6 +167,7 @@ export class ModelRuntime implements Models {
 		this.credentials = credentials;
 		this.config = config;
 		this.modelsPath = modelsPath;
+		this.modelsStore = modelsStore;
 		this.modelNetworkEnabled = modelNetworkEnabled;
 		this.defaultBuiltins = new Map(providers.map((provider) => [provider.id, provider]));
 		for (const [providerId, provider] of this.defaultBuiltins) this.builtins.set(providerId, provider);
@@ -205,6 +212,7 @@ export class ModelRuntime implements Models {
 		} finally {
 			if (timeout) clearTimeout(timeout);
 		}
+		await runtime.evictStaleProviderCaches().catch(() => {});
 		return runtime;
 	}
 
@@ -570,6 +578,88 @@ export class ModelRuntime implements Models {
 		return check ? { configured: true, source: "environment", label: check.source } : { configured: false };
 	}
 
+	/**
+	 * Record actual model use for cache retention. Throttled fire-and-forget:
+	 * only providers with a stored catalog need the mark, and at most one
+	 * write per hour per provider.
+	 */
+	private markProviderUsed(providerId: string): void {
+		void (async () => {
+			const entry = await this.modelsStore.read(providerId);
+			if (!entry) return;
+			const now = Date.now();
+			if (entry.lastUsed !== undefined && now - entry.lastUsed < USAGE_MARK_INTERVAL_MS) return;
+			await this.modelsStore.write(providerId, { ...entry, lastUsed: now });
+		})().catch(() => {});
+	}
+
+	/**
+	 * Evict cached catalogs for providers neither used within the retention
+	 * window nor currently configured. The cold cache stays bounded to
+	 * recently used providers instead of accumulating every provider ever seen.
+	 */
+	private async evictStaleProviderCaches(): Promise<void> {
+		if (!this.modelsStore.list) return;
+		const ids = await this.modelsStore.list();
+		const now = Date.now();
+		for (const providerId of ids) {
+			const entry = await this.modelsStore.read(providerId);
+			if (!entry) continue;
+			const stamp = entry.lastUsed ?? entry.checkedAt;
+			if (stamp === undefined || now - stamp <= PROVIDER_CACHE_RETENTION_MS) continue;
+			const configured = await this.models.checkAuth(providerId).catch(() => undefined);
+			if (!configured) await this.modelsStore.delete(providerId);
+		}
+	}
+
+	/** Per-provider dynamic catalog status for /models and extension inspection. */
+	async catalogStatus(): Promise<
+		{
+			providerId: string;
+			name: string;
+			modelCount: number;
+			source: "dynamic" | "custom" | "discovery" | "extension" | "static";
+			customCount: number;
+			checkedAt?: number;
+			lastUsed?: number;
+		}[]
+	> {
+		const result: {
+			providerId: string;
+			name: string;
+			modelCount: number;
+			source: "dynamic" | "custom" | "discovery" | "extension" | "static";
+			customCount: number;
+			checkedAt?: number;
+			lastUsed?: number;
+		}[] = [];
+		for (const provider of this.models.getProviders()) {
+			const entry = await this.modelsStore.read(provider.id).catch(() => undefined);
+			const modelCount = provider.getModels().length;
+			if (modelCount === 0 && !entry) continue;
+			const customCount = this.config.getProvider(provider.id)?.models?.length ?? 0;
+			const source = entry?.checkedAt
+				? "dynamic"
+				: customCount > 0
+					? "custom"
+					: provider.refreshModels
+						? "discovery"
+						: this.builtins.has(provider.id)
+							? "static"
+							: "extension";
+			result.push({
+				providerId: provider.id,
+				name: provider.name,
+				modelCount,
+				source,
+				customCount,
+				checkedAt: entry?.checkedAt,
+				lastUsed: entry?.lastUsed,
+			});
+		}
+		return result;
+	}
+
 	private async prepareRequest<TOptions extends ProviderRequestOptions & ModelsRequestTransforms>(
 		model: Model<Api>,
 		options: TOptions | undefined,
@@ -586,6 +676,7 @@ export class ModelRuntime implements Models {
 			signal: options?.signal,
 		});
 		if (!resolution) throw new ModelsError("auth", `Provider is not configured: ${model.provider}`);
+		this.markProviderUsed(model.provider);
 
 		const { transformHeaders, ...rawProviderOptions } = options ?? {};
 		const providerOptions = rawProviderOptions as Omit<TOptions, "transformHeaders"> & ProviderRequestOptions;

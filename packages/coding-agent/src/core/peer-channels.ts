@@ -22,6 +22,7 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { Type } from "typebox";
 import type { ToolDefinition } from "./extensions/types.ts";
+import { SUBAGENT_PARENT_ENV } from "./subagents.ts";
 
 export const PEER_CHANNEL_CUSTOM_TYPE = "peer-channel";
 export const PEER_MAX_MESSAGE_BYTES = 64 * 1024;
@@ -81,7 +82,7 @@ export type PeerWireRequest =
 
 export type PeerWireResponse =
 	| { ok: true; kind: "hello"; name: string; cwd: string; channelOpen: boolean }
-	| { ok: true; kind: "info"; name: string; cwd: string; channelOpen: boolean }
+	| { ok: true; kind: "info"; name: string; cwd: string; channelOpen: boolean; subagent?: boolean }
 	| { ok: true; kind: "send"; budgetRemaining: number }
 	| { ok: false; error: string; transport?: boolean };
 
@@ -391,6 +392,8 @@ export class PeerChannelService {
 				name: self.name,
 				cwd: self.cwd,
 				channelOpen: channel !== undefined && isChannelActive(channel),
+				// Subagent children are managed by their parent, not pickable as channel peers.
+				subagent: process.env[SUBAGENT_PARENT_ENV] !== undefined,
 			};
 		}
 
@@ -710,7 +713,10 @@ export class PeerChannelService {
 				// Any protocol-level answer proves the owner's event loop is alive, even an
 				// error from an older binary that does not know the info request.
 				if (!response.ok && response.transport) return undefined;
-				if (response.ok && response.kind === "info") return { id, name: response.name, cwd: response.cwd };
+				if (response.ok && response.kind === "info") {
+					if (response.subagent) return undefined;
+					return { id, name: response.name, cwd: response.cwd };
+				}
 				const cwd = this.cwdFromSessionFile(id);
 				return { id, name: cwd ? path.basename(cwd) : undefined, cwd };
 			}),

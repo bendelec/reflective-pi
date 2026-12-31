@@ -35,7 +35,7 @@ Keep exchanges short and goal-directed. If delivery fails (channel closed, expir
 
 ## Subagent channels
 
-Running [subagents](prompt-templates.md#run-templates-as-subagents) get an automatic channel to their parent, opened without an accept prompt. The child's task text carries the parent's session id and an invitation to ask questions when something is unclear. A shared budget (`subagents.channelBudget`, default 10) covers **both** directions combined and is enforced by the parent; when it runs out, the child finishes and puts open questions in its final result. The channel closes when the job ends.
+Running [subagents](prompt-templates.md#run-templates-as-subagents) get an automatic channel to their parent, opened without an accept prompt. It is an emergency fallback for genuinely blocking ambiguity, not a coordination tool: instructions should be self-contained, and the child is told to prefer stating a reasonable assumption in its final result over asking. The child's task text carries the parent's session id and these rules. A shared budget (`subagents.channelBudget`, default 10) covers **both** directions combined and is enforced by the parent; when it runs out, the child finishes and puts open questions in its final result. The channel closes when the job ends.
 
 ## RPC mode
 

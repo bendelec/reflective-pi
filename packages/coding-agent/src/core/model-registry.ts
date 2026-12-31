@@ -128,6 +128,11 @@ export class ModelRegistry {
 		return this.runtime.getProvider(provider)?.name ?? provider;
 	}
 
+	/** Per-provider dynamic catalog status (model counts, last check, last use). */
+	catalogStatus(): ReturnType<ModelRuntime["catalogStatus"]> {
+		return this.runtime.catalogStatus();
+	}
+
 	getProviderAuth(provider: string): Promise<AuthResult | undefined> {
 		return this.runtime.getAuth(provider);
 	}

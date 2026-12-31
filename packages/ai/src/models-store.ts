@@ -6,6 +6,8 @@ export interface ModelsStoreEntry {
 	lastModified?: number;
 	/** Unix timestamp of the last completed remote check. */
 	checkedAt?: number;
+	/** Unix timestamp of the last actual model use through this provider (cache retention). */
+	lastUsed?: number;
 	/**
 	 * Opaque validator from the remote catalog's ETag header, stored verbatim
 	 * (quotes included) and echoed back as If-None-Match.
@@ -22,6 +24,8 @@ export interface ModelsStore {
 	read(providerId: string, options?: ModelsStoreOperationOptions): Promise<ModelsStoreEntry | undefined>;
 	write(providerId: string, entry: ModelsStoreEntry, options?: ModelsStoreOperationOptions): Promise<void>;
 	delete(providerId: string, options?: ModelsStoreOperationOptions): Promise<void>;
+	/** Optional enumeration of stored provider IDs (cache retention/inspection). */
+	list?(options?: ModelsStoreOperationOptions): Promise<string[]>;
 }
 
 export class InMemoryModelsStore implements ModelsStore {
@@ -41,5 +45,10 @@ export class InMemoryModelsStore implements ModelsStore {
 	async delete(providerId: string, options?: ModelsStoreOperationOptions): Promise<void> {
 		options?.signal?.throwIfAborted();
 		this.entries.delete(providerId);
+	}
+
+	async list(options?: ModelsStoreOperationOptions): Promise<string[]> {
+		options?.signal?.throwIfAborted();
+		return [...this.entries.keys()];
 	}
 }

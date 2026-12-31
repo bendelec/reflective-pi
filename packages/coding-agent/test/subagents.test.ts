@@ -165,7 +165,7 @@ test("tier caps admit the first admissible waiter, not blindly the queue head", 
 	expect(h2.admission).toContain("high tier cap reached (1/1 running");
 	expect(m1.job.state).toBe("running");
 	await until(() => readFileSync(log, "utf8").includes("model slow:h1 mock/high-model"));
-	expect(readFileSync(log, "utf8")).toContain("model slow:m1 mock/mid-model");
+	await until(() => readFileSync(log, "utf8").includes("model slow:m1 mock/mid-model"));
 	service.cancel(h2.job.id);
 });
 

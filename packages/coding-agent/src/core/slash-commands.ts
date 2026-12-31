@@ -26,6 +26,11 @@ export const BUILTIN_SLASH_COMMANDS: ReadonlyArray<BuiltinSlashCommand> = [
 	{ name: "model-profile", description: "Activate or edit model profiles", argumentHint: "<name>" },
 	{ name: "subagents", description: "Manage async subagents (attach live view, cancel, results)" },
 	{
+		name: "models",
+		description: "Dynamic model catalog status; /models refresh [provider] forces discovery",
+		argumentHint: "[refresh [provider]]",
+	},
+	{
 		name: "channel",
 		description: "Peer channels to other sessions",
 		argumentHint: "[id|status|open [peer-id] [--ttl min] [--budget n]|close [peer-id]]",

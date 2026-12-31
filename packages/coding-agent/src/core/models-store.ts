@@ -41,6 +41,11 @@ export class InMemoryCodingAgentModelsStore implements ModelsStore {
 		options?.signal?.throwIfAborted();
 		this.entries.delete(providerId);
 	}
+
+	async list(options?: ModelsStoreOperationOptions): Promise<string[]> {
+		options?.signal?.throwIfAborted();
+		return [...this.entries.keys()];
+	}
 }
 
 /** Locked JSON-backed storage for dynamically refreshed provider catalogs. */
@@ -143,5 +148,9 @@ export class FileModelsStore implements ModelsStore {
 			return { result: undefined, next: JSON.stringify(current, null, 2) };
 		}, options);
 		if (latest) this.updateReadState(this.readState, latest);
+	}
+
+	async list(options?: ModelsStoreOperationOptions): Promise<string[]> {
+		return Object.keys(await this.readLatest(this.readState, options));
 	}
 }

@@ -707,11 +707,15 @@ export class SubagentService {
 				};
 				childTask =
 					`${task}\n\n---\n` +
-					`Parent channel: if something is unclear, ask your parent session via send_to_session ` +
-					`with peer: "${peerChannels.sessionId}". A shared budget of ${budget} messages total ` +
-					`(both directions) applies; keep questions short and batched. If send_to_session fails ` +
-					`(channel not established or budget exhausted), do not retry — finish the task as best ` +
-					`you can and put open questions in your final result.`;
+					`Parent channel (emergency fallback only): your instructions are meant to be ` +
+					`self-contained. Work from them; do not use the channel for routine coordination, ` +
+					`progress reports, or alignment. Ask via send_to_session with peer: ` +
+					`"${peerChannels.sessionId}" only when a genuine ambiguity blocks the work and ` +
+					`different answers would materially change the result; otherwise state a reasonable ` +
+					`assumption in your final result instead of asking. A shared budget of ${budget} ` +
+					`messages total (both directions) applies. If send_to_session fails (channel not ` +
+					`established or budget exhausted), do not retry — finish the task as best you can ` +
+					`and put open questions in your final result.`;
 				armPromise = this.armChildChannel(job, budget, channelState);
 			}
 			let resultText: string;
@@ -859,7 +863,7 @@ export function createSubagentToolDefinitions(service: SubagentService): ToolDef
 			"Templates bind a model via tier (high/mid/low of the active profile) or an explicit model id. Use the right tier per task: low for routine work, high for architecture/design.",
 			"Keep each task focused — one chapter, one module, one review pass; don't batch unrelated work. Give concurrent subagents separate file scopes to avoid conflicting edits.",
 			"Results arrive automatically as a later turn; do not poll or redo the same task. Queued is normal, not an error: the spawn result explains why and the queue position. Cancel stale queued jobs with subagent_cancel so they don't block the tier.",
-			"Running jobs get an automatic channel to their child: the child can ask you questions via send_to_session (peer id in its messages). A small shared message budget applies per job across both directions; answer briefly. When it runs out, the child finishes and puts open questions in its result.",
+			"Write self-contained task instructions: include the context, paths, and constraints the child needs; do not plan the task around the channel or hold back details expecting questions. The automatic parent<->child channel is an emergency fallback for genuinely blocking ambiguity, not a coordination tool. If a child asks, answer briefly (a small shared message budget applies per job across both directions); frequent questions mean the instructions were incomplete. When the budget runs out, the child finishes and puts open questions in its result.",
 		],
 		parameters: SUBAGENT_PARAMETERS,
 		executionMode: "parallel",

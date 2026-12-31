@@ -775,6 +775,14 @@ export interface CreateProviderOptions<TApi extends Api = Api> {
 	models: readonly Model<TApi>[];
 	/** Fetch a dynamic model overlay. createProvider restores and publishes it transactionally. */
 	fetchModels?: (context: RefreshModelsContext) => Promise<readonly Model<TApi>[]>;
+	/**
+	 * When true, the dynamic catalog (restored cache or live fetch) fully replaces
+	 * the baseline once established: stale baseline IDs disappear. Before the first
+	 * successful restore/fetch the baseline remains visible (cold start).
+	 */
+	authoritativeModels?: boolean;
+	/** Skip the network fetch when the restored catalog is younger than this (ms). `force` bypasses. */
+	modelRefreshMs?: number;
 	filterModels?: (models: readonly Model<TApi>[], credential: Credential | undefined) => readonly Model<TApi>[];
 	/** Single implementation, or map keyed by `model.api` for mixed-API providers. */
 	api: ProviderStreams | Partial<Record<TApi, ProviderStreams>>;
@@ -789,8 +797,11 @@ export interface CreateProviderOptions<TApi extends Api = Api> {
 export function createProvider<TApi extends Api = Api>(input: CreateProviderOptions<TApi>): Provider<TApi> {
 	const baselineModels = input.models;
 	let dynamicModels: readonly Model<TApi>[] = [];
+	let dynamicEstablished = false;
+	let checkedAt: number | undefined;
 	const fetchModels = input.fetchModels;
 	const currentModels = (): readonly Model<TApi>[] => {
+		if (input.authoritativeModels && dynamicEstablished) return dynamicModels;
 		const merged = [...baselineModels];
 		for (const model of dynamicModels) {
 			const index = merged.findIndex((entry) => entry.id === model.id);
@@ -828,13 +839,16 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 		refreshModels: fetchModels
 			? async (context) => {
 					if (context.stored) {
-						const restored = context.stored.models
+						const stored = context.stored;
+						const restored = stored.models
 							.filter((model) => model.provider === input.id)
 							.map((model) => model as Model<TApi>);
 						if (
 							!(await context.publish({
 								update: () => {
 									dynamicModels = restored;
+									dynamicEstablished = true;
+									checkedAt = stored.checkedAt;
 								},
 							}))
 						) {
@@ -842,12 +856,23 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 						}
 					}
 					if (!context.allowNetwork || context.signal.aborted) return;
+					if (
+						!context.force &&
+						input.modelRefreshMs !== undefined &&
+						checkedAt !== undefined &&
+						Date.now() - checkedAt < input.modelRefreshMs
+					) {
+						return;
+					}
 					const refreshed = await fetchModels(context);
 					if (context.signal.aborted) return;
+					const stamp = Date.now();
 					await context.publish({
-						persist: { models: refreshed, checkedAt: Date.now() },
+						persist: { models: refreshed, checkedAt: stamp },
 						update: () => {
 							dynamicModels = refreshed;
+							dynamicEstablished = true;
+							checkedAt = stamp;
 						},
 					});
 				}
